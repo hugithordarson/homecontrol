@@ -64,6 +64,7 @@ public class Application extends NGApplication {
 		routes.map( "/api/room-color/*", this::roomColor );
 		routes.map( "/api/room-level/*", this::roomLevel );
 		routes.map( "/api/batch", this::batch );
+		routes.map( "/api/command", this::command );
 		routes.map( "/api/room-order", this::roomOrder );
 		routes.map( "/api/schedule/run/*", this::runSchedule );
 		routes.map( "/api/schedule/cancel", this::cancelFades );
@@ -308,6 +309,26 @@ public class Application extends NGApplication {
 
 		Hub.applyBatch( batch );
 		return ok();
+	}
+
+	private record CommandRequest( String action, String target ) {}
+
+	/**
+	 * POST /api/command with {"action":"on"|"off","target":"<light or room name>"} — for plain-text clients
+	 * like the Macintosh SE chat relay. Always answers 200 with {"ok":bool,"message":"<what happened>"}; see TextCommand.
+	 */
+	private NGActionResults command( NGRequest request ) {
+		home.TextCommand.Result result;
+
+		try {
+			final CommandRequest body = new com.google.gson.Gson().fromJson( request.contentString(), CommandRequest.class );
+			result = body == null ? new home.TextCommand.Result( false, "Expected {\"action\":\"on|off\",\"target\":\"name\"}" ) : home.TextCommand.run( body.action(), body.target() );
+		}
+		catch( final Exception e ) {
+			result = new home.TextCommand.Result( false, e instanceof com.google.gson.JsonParseException ? "Expected {\"action\":\"on|off\",\"target\":\"name\"}" : "Error: " + e.getMessage() );
+		}
+
+		return json( new com.google.gson.GsonBuilder().disableHtmlEscaping().create().toJson( result ) );
 	}
 
 	/**
