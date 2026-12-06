@@ -42,6 +42,7 @@ public class Application extends NGApplication {
 		final Routes routes = Routes.create();
 		routes.map( "/", FrontPage.class );
 		routes.map( "/scenes", ScenesPage.class );
+		routes.map( "/scene", home.components.SceneEditPage.class );
 		routes.map( "/floor", home.components.FloorPage.class );
 		routes.map( "/schedules", home.components.SchedulesPage.class );
 		routes.map( "/setup", SetupPage.class );
@@ -65,6 +66,7 @@ public class Application extends NGApplication {
 		routes.map( "/api/room-level/*", this::roomLevel );
 		routes.map( "/api/batch", this::batch );
 		routes.map( "/api/command", this::command );
+		routes.map( "/api/scene-light/*", this::sceneLight );
 		routes.map( "/api/room-order", this::roomOrder );
 		routes.map( "/api/schedule/run/*", this::runSchedule );
 		routes.map( "/api/schedule/cancel", this::cancelFades );
@@ -309,6 +311,50 @@ public class Application extends NGApplication {
 
 		Hub.applyBatch( batch );
 		return ok();
+	}
+
+	/**
+	 * Body for /api/scene-light: the light's new state in the scene, or remove (take it out),
+	 * or fromCurrent (record the light as it is right now). live also sends the result to the bulb.
+	 */
+	private record SceneLightRequest( home.Scene.LightState state, boolean remove, boolean fromCurrent, boolean live ) {}
+
+	/**
+	 * POST /api/scene-light/[slug]/[deviceId] with a SceneLightRequest body — the scene
+	 * editor's per-light save. Answers {"ok":true,"state":<the state as stored, fitted to the bulb>}.
+	 */
+	private NGActionResults sceneLight( NGRequest request ) {
+		final String[] components = pathComponents( request, "/api/scene-light/" );
+
+		if( components.length != 2 ) {
+			return badRequest( "Expected /api/scene-light/[slug]/[deviceId]" );
+		}
+
+		final SceneLightRequest body = new com.google.gson.Gson().fromJson( request.contentString(), SceneLightRequest.class );
+
+		if( body == null || ( body.state() == null && !body.remove() && !body.fromCurrent() ) ) {
+			return badRequest( "Expected a JSON body with state, remove or fromCurrent" );
+		}
+
+		final home.dirigera.Device light = Hub.lightsSnapshot( 3000 ).stream().filter( d -> d.id().equals( components[1] ) ).findFirst().orElse( null );
+
+		if( light == null ) {
+			return badRequest( "That light isn't reachable right now" );
+		}
+
+		try {
+			final home.Scene.LightState requested = body.remove() ? null : body.fromCurrent() ? Scenes.currentState( light ) : body.state();
+			final home.Scene.LightState stored = Scenes.setLightState( components[0], light, requested );
+
+			if( body.live() && stored != null ) {
+				Thread.startVirtualThread( () -> Scenes.applyLight( components[0], light.id() ) );
+			}
+
+			return json( "{\"ok\":true,\"state\":%s}".formatted( new com.google.gson.Gson().toJson( stored ) ) );
+		}
+		catch( final IllegalArgumentException e ) {
+			return badRequest( e.getMessage() );
+		}
 	}
 
 	private record CommandRequest( String action, String target ) {}

@@ -27,7 +27,7 @@ public class Scenes {
 
 	private static List<Scene> _scenes;
 
-	public static List<Scene> all() {
+	public static synchronized List<Scene> all() {
 		if( _scenes == null ) {
 			if( Files.exists( scenesFile() ) ) {
 				try {
@@ -38,9 +38,8 @@ public class Scenes {
 				}
 			}
 
-			if( _scenes == null ) {
-				_scenes = new ArrayList<>();
-			}
+			// Copy-on-write: pages and fades iterate the list while edits land
+			_scenes = _scenes == null ? new java.util.concurrent.CopyOnWriteArrayList<>() : new java.util.concurrent.CopyOnWriteArrayList<>( _scenes );
 		}
 
 		return _scenes;
@@ -58,7 +57,7 @@ public class Scenes {
 	 * Snapshots the current state of every light into a new scene.
 	 * An existing scene with the same slug is replaced.
 	 */
-	public static Scene captureCurrent( final String name ) {
+	public static synchronized Scene captureCurrent( final String name ) {
 		final Map<String, Scene.LightState> states = new LinkedHashMap<>();
 		final List<String> hubs = new ArrayList<>();
 
@@ -68,16 +67,7 @@ public class Scenes {
 			if( hubAddress != null && !hubs.contains( hubAddress ) ) {
 				hubs.add( hubAddress );
 			}
-			// A color bulb showing a color gets its hue/saturation captured; a bulb in
-			// white mode (or without color support) gets its color temperature instead
-			final boolean inColorMode = light.inColorMode();
-
-			states.put( light.id(), new Scene.LightState(
-					light.on(),
-					light.dimmable() ? light.attributes().lightLevel() : null,
-					light.supportsColorTemperature() && !inColorMode ? light.attributes().colorTemperature() : null,
-					inColorMode ? light.attributes().colorHue() : null,
-					inColorMode ? light.attributes().colorSaturation() : null ) );
+			states.put( light.id(), currentState( light ) );
 		}
 
 		final Scene scene = new Scene( name, slugify( name ), hubs, states );
@@ -91,10 +81,110 @@ public class Scenes {
 	}
 
 	/**
+	 * @return A light's state as it is right now, in scene form. A color bulb showing a
+	 * color gets its hue/saturation captured; a bulb in white mode (or without color
+	 * support) gets its color temperature instead.
+	 */
+	public static Scene.LightState currentState( final Device light ) {
+		final boolean inColorMode = light.inColorMode();
+
+		return new Scene.LightState(
+				light.on(),
+				light.dimmable() ? light.attributes().lightLevel() : null,
+				light.supportsColorTemperature() && !inColorMode ? light.attributes().colorTemperature() : null,
+				inColorMode ? light.attributes().colorHue() : null,
+				inColorMode ? light.attributes().colorSaturation() : null );
+	}
+
+	/**
+	 * Sets one light's state in a scene, leaving every other light's entry untouched
+	 * (including lights on hubs that are out of reach right now). The state is fitted
+	 * to what the bulb can do, the way captureCurrent would have recorded it: a level
+	 * only for dimmable bulbs, and either a color temperature or a hue/saturation,
+	 * never both. A null state removes the light from the scene.
+	 *
+	 * @return The state as stored (null when removed)
+	 */
+	public static synchronized Scene.LightState setLightState( final String slug, final Device light, final Scene.LightState requested ) {
+		final Scene scene = bySlug( slug );
+
+		if( scene == null ) {
+			throw new IllegalArgumentException( "No scene with slug " + slug );
+		}
+
+		final Map<String, Scene.LightState> states = new LinkedHashMap<>( scene.states() != null ? scene.states() : Map.of() );
+		final List<String> hubs = scene.hubs() != null ? new ArrayList<>( scene.hubs() ) : null;
+		final Scene.LightState stored = requested == null ? null : fit( light, requested );
+
+		if( stored == null ) {
+			states.remove( light.id() );
+		}
+		else {
+			states.put( light.id(), stored );
+
+			// Keep the scene's location record complete when a light from another hub joins
+			final String hubAddress = Hub.hubAddressForDevice( light.id() );
+
+			if( hubs != null && hubAddress != null && !hubs.contains( hubAddress ) ) {
+				hubs.add( hubAddress );
+			}
+		}
+
+		final List<Scene> scenes = all();
+		scenes.set( scenes.indexOf( scene ), new Scene( scene.name(), scene.slug(), hubs, states ) );
+		save();
+
+		return stored;
+	}
+
+	private static Scene.LightState fit( final Device light, final Scene.LightState s ) {
+		final boolean on = !Boolean.FALSE.equals( s.isOn() );
+		final Integer level = light.dimmable() ? Math.clamp( s.lightLevel() != null ? s.lightLevel() : 100, 1, 100 ) : null;
+
+		Integer kelvin = null;
+		Double hue = null;
+		Double saturation = null;
+
+		if( s.colorHue() != null && s.colorSaturation() != null && light.supportsColor() ) {
+			hue = Math.clamp( s.colorHue(), 0d, 360d );
+			saturation = Math.clamp( s.colorSaturation(), 0d, 1d );
+		}
+		else if( s.colorTemperature() != null ) {
+			if( light.supportsColorTemperature() ) {
+				kelvin = Math.clamp( s.colorTemperature(), light.warmestTemperature(), light.coldestTemperature() );
+			}
+			else if( light.supportsColor() ) {
+				// No temperature dialect on this bulb, say the same white in hue/saturation
+				final double[] hs = home.dirigera.ColorMath.kelvinToHueSat( s.colorTemperature() );
+				hue = hs[0];
+				saturation = hs[1];
+			}
+		}
+
+		return new Scene.LightState( on, level, kelvin, hue, saturation );
+	}
+
+	/**
+	 * Sends one light its state from a scene right away, for previewing an edit on the real bulb
+	 */
+	public static void applyLight( final String slug, final String deviceId ) {
+		final Scene scene = bySlug( slug );
+		final Scene.LightState state = scene != null && scene.states() != null ? scene.states().get( deviceId ) : null;
+
+		if( state == null ) {
+			return;
+		}
+
+		final Device device = Hub.lightsSnapshot( 3000 ).stream().filter( d -> d.id().equals( deviceId ) ).findFirst().orElse( null );
+		cancelFade( deviceId );
+		applyToLight( deviceId, device, state, 0, new java.util.concurrent.atomic.AtomicInteger(), new java.util.concurrent.atomic.AtomicInteger() );
+	}
+
+	/**
 	 * Renames a scene; the slug follows the name. Refuses a name whose slug would
 	 * collide with another scene.
 	 */
-	public static void rename( final String slug, final String newName ) {
+	public static synchronized void rename( final String slug, final String newName ) {
 		final Scene scene = bySlug( slug );
 
 		if( scene == null ) {
@@ -113,7 +203,7 @@ public class Scenes {
 		save();
 	}
 
-	public static void delete( final String slug ) {
+	public static synchronized void delete( final String slug ) {
 		all().removeIf( scene -> scene.slug().equals( slug ) );
 		save();
 	}

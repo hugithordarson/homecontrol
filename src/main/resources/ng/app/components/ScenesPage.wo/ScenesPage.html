@@ -11,6 +11,10 @@
 		.scenerow .scenename { flex: 1; min-width: 0; }
 		.scenerow .scenename strong { font-size: 1.05em; }
 		.scenerow .scenename .dim { margin-left: 8px; font-size: 0.85em; }
+		.scenerow a.scenelink { color: inherit; text-decoration: none; }
+		.scenerow a.scenelink:hover { color: #ffc66d; }
+		.scenerow .swatches { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
+		.scenerow .swatches span { width: 10px; height: 10px; border-radius: 50%; border: 1px solid #39414e; }
 		.scenerow a.apply { background: #ffc66d; color: #1c1c1c; font-weight: bold; text-decoration: none; border-radius: 8px; padding: 10px 22px; }
 		.scenerow a.apply:hover { background: #ffd68f; }
 		.scenerow .more { display: flex; gap: 4px; margin-left: 18px; padding-left: 18px; border-left: 1px solid #39414e; }
@@ -24,9 +28,13 @@
 		<div class="scenelist">
 			<wo:repetition list="$scenes" item="$currentScene">
 				<div class="scenerow">
-					<span class="scenename"><strong><wo:str value="$currentScene.name" /></strong><span class="dim"><wo:str value="$currentScene.lightCount" /> lights</span></span>
+					<span class="scenename">
+						<wo:container elementName="a" class="scenelink" href="$currentSceneEditURL" title="See and edit each light in this scene"><strong><wo:str value="$currentScene.name" /></strong></wo:container><span class="dim"><wo:str value="$currentScene.lightCount" /> lights</span>
+						<wo:container elementName="a" class="swatches" href="$currentSceneEditURL"><wo:repetition list="$currentSceneSwatches" item="$currentSwatch"><wo:container elementName="span" style="$currentSwatch"></wo:container></wo:repetition></wo:container>
+					</span>
 					<wo:link action="$applyCurrentScene" class="apply">Apply</wo:link>
 					<span class="more">
+						<wo:container elementName="a" href="$currentSceneEditURL" title="See and edit each light in this scene">Edit</wo:container>
 						<wo:link action="$updateCurrentScene" title="Re-capture the lights as they are now into this scene">Update</wo:link>
 						<wo:container elementName="a" href="#" onclick="$currentSceneRenameJS">Rename</wo:container>
 						<wo:link action="$deleteCurrentScene" class="danger" title="Delete this scene">Delete</wo:link>
@@ -41,7 +49,7 @@
 	</wo:if>
 
 	<h2>New scene</h2>
-	<p class="hint">Put the lights exactly how you want them on the <a href="/">Lights</a> page, then save the arrangement here. To edit a scene: arrange the lights, then <em>Update</em> it above (saving under an existing name does the same).</p>
+	<p class="hint">Put the lights exactly how you want them on the <a href="/">Lights</a> page, then save the arrangement here. To change a scene, open it (<em>Edit</em>) and adjust each light, or arrange the real lights and <em>Update</em> it above (saving under an existing name does the same).</p>
 	<wo:form>
 		<wo:textfield value="$newSceneName" placeholder="Scene name, e.g. Movie night" />
 		<wo:submit action="$captureScene" value="Save current state as scene" />

@@ -1,0 +1,252 @@
+<wo:PageWrapper title="$title" width="1240px">
+	<style>
+		.sehead { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 20px 0 8px; }
+		.sehead h1 { margin: 0; flex: 1; min-width: 200px; }
+		.sehead a.back { color: #8a93a1; text-decoration: none; }
+		.sehead a.back:hover { color: #e6e6e6; }
+		.sehead label { display: flex; align-items: center; gap: 6px; color: #8a93a1; font-size: 0.9em; cursor: pointer; }
+		.sehead label input { accent-color: #ffc66d; width: 16px; height: 16px; }
+		.sehead .saved { color: #7cc48f; font-size: 0.85em; min-width: 50px; }
+
+		.slight { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 12px; padding: 10px 8px; margin: 2px -8px; border-radius: 8px; }
+		.slight + .slight { border-top: 1px solid #2b313b; }
+		.slight .swatch { width: 34px; height: 34px; border-radius: 50%; border: 2px solid #39414e; cursor: pointer; padding: 0; grid-row: span 2; }
+		.slight .swatch.on { border-color: rgba(255,255,255,0.25); }
+		.slight .nm { min-width: 0; overflow-wrap: break-word; }
+		.slight .meta { color: #8a93a1; font-size: 0.8em; white-space: nowrap; text-align: right; }
+		.slight .ctl { grid-column: 2 / 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+		.slight .ctl input[type=range] { flex: 1; min-width: 90px; accent-color: #ffc66d; }
+		.slight .ctl input[type=range].temp { accent-color: #9ec9ec; background: linear-gradient(to right, #ffb46b, #cfe4f5); border-radius: 4px; height: 6px; }
+		.slight .ctl input[type=color] { width: 34px; height: 28px; border: none; background: none; padding: 0; cursor: pointer; }
+		.slight .ctl button { padding: 4px 10px; font-size: 0.8em; }
+		.slight .ctl button.rm { background: none; color: #8a93a1; margin-left: auto; }
+		.slight .ctl button.rm:hover { color: #ff9a9a; background: #3a2227; }
+		.slight.out { opacity: 0.55; }
+		.slight.out .swatch { border-style: dashed; background: none !important; box-shadow: none !important; }
+		.slight.unreachable .nm::after { content: " (unreachable)"; color: #8a93a1; font-size: 0.85em; }
+	</style>
+
+	<wo:if condition="$noScene">
+		<h1>No such scene</h1>
+		<p><a href="/scenes">&larr; Back to scenes</a></p>
+	</wo:if>
+
+	<wo:if condition="$hasScene">
+		<div class="sehead">
+			<a class="back" href="/scenes">&larr; Scenes</a>
+			<h1><wo:str value="$scene.name" /></h1>
+			<span class="saved" id="seSaved"></span>
+			<label title="Also send each change to the real light as you make it"><input type="checkbox" id="seLive" /> Show changes on the lights</label>
+			<button class="big" onclick="se.applyAll()">Apply scene</button>
+		</div>
+
+		<p class="hint">This is how the scene sets each light. Changes are saved as you make them and don't touch the real lights, unless you tick <em>Show changes on the lights</em>. Tap a swatch to switch the light on or off in the scene. Dashed lights aren't part of the scene; <em>Add</em> records how they are right now.</p>
+
+		<wo:if condition="$hasHubError">
+			<p class="error">Could not talk to the hub: <wo:str value="$hubError" /></p>
+		</wo:if>
+
+		<wo:if condition="$hasMissing">
+			<p class="hubnote">&#128268; <wo:str value="$missingCount" /> of this scene's lights are on a hub that's out of reach right now. They're kept as they are.</p>
+		</wo:if>
+
+		<wo:container elementName="div" class="rooms" id="seRooms" data-editor="$editorJSON"></wo:container>
+
+		<script>
+			const se = {
+				editor: null,
+				lights: {},
+				_timers: {},
+
+				init: function() {
+					var root = document.getElementById( 'seRooms' );
+					se.editor = JSON.parse( root.dataset.editor );
+
+					se.editor.rooms.forEach( function( room ) {
+						var section = document.createElement( 'section' );
+						section.className = 'room';
+						var h = document.createElement( 'h2' );
+						h.textContent = room.name;
+						h.style.cursor = 'default';
+						section.appendChild( h );
+
+						room.lights.forEach( function( light ) {
+							se.lights[light.id] = light;
+							section.appendChild( se.row( light ) );
+						} );
+
+						root.appendChild( section );
+					} );
+				},
+
+				row: function( light ) {
+					var el = document.createElement( 'div' );
+					el.className = 'slight';
+					el.dataset.id = light.id;
+					light.el = el;
+					se.render( light );
+					return el;
+				},
+
+				render: function( light ) {
+					var el = light.el;
+					var s = light.state;
+					el.className = 'slight' + ( s ? '' : ' out' ) + ( light.reachable ? '' : ' unreachable' );
+					el.innerHTML = '';
+
+					var sw = document.createElement( 'button' );
+					sw.className = 'swatch' + ( s && s.isOn ? ' on' : '' );
+					sw.title = s ? 'Switch on/off in the scene' : 'Not in the scene';
+					se.paint( sw, s );
+					sw.onclick = function() { if( light.state ) { light.state.isOn = !light.state.isOn; se.changed( light ); } };
+					el.appendChild( sw );
+
+					var nm = document.createElement( 'span' );
+					nm.className = 'nm';
+					nm.textContent = light.name;
+					el.appendChild( nm );
+
+					var meta = document.createElement( 'span' );
+					meta.className = 'meta';
+					meta.textContent = se.describe( light );
+					el.appendChild( meta );
+
+					var ctl = document.createElement( 'div' );
+					ctl.className = 'ctl';
+					el.appendChild( ctl );
+
+					if( !s ) {
+						var add = document.createElement( 'button' );
+						add.textContent = 'Add';
+						add.title = 'Add this light to the scene, as it is right now';
+						add.disabled = !light.reachable;
+						add.onclick = function() { se.save( light, { fromCurrent: true } ); };
+						ctl.appendChild( add );
+						return;
+					}
+
+					if( light.dimmable ) {
+						var level = document.createElement( 'input' );
+						level.type = 'range'; level.min = 1; level.max = 100;
+						level.value = s.lightLevel || 100;
+						level.title = 'Brightness';
+						level.oninput = function() { light.state.lightLevel = parseInt( this.value, 10 ); light.state.isOn = true; se.changed( light, true ); };
+						ctl.appendChild( level );
+					}
+
+					if( light.temp ) {
+						var temp = document.createElement( 'input' );
+						temp.type = 'range'; temp.className = 'temp';
+						temp.min = light.warm; temp.max = light.cold; temp.step = 50;
+						temp.value = s.colorTemperature || Math.round( ( light.warm + light.cold ) / 2 );
+						temp.title = 'Warmth';
+						temp.oninput = function() { var st = light.state; st.colorTemperature = parseInt( this.value, 10 ); delete st.colorHue; delete st.colorSaturation; se.changed( light, true ); };
+						ctl.appendChild( temp );
+					}
+
+					if( light.color ) {
+						var col = document.createElement( 'input' );
+						col.type = 'color';
+						col.value = se.hex( se.rgb( s, 1 ) );
+						col.title = 'Color';
+						col.oninput = function() { var st = light.state, hs = hc.hexToHueSat( this.value ); st.colorHue = hs.hue; st.colorSaturation = parseFloat( hs.sat ); delete st.colorTemperature; se.changed( light, true ); };
+						ctl.appendChild( col );
+					}
+
+					var rm = document.createElement( 'button' );
+					rm.className = 'rm';
+					rm.textContent = 'Remove';
+					rm.title = 'Take this light out of the scene (applying the scene then leaves it alone)';
+					rm.onclick = function() { se.save( light, { remove: true } ); };
+					ctl.appendChild( rm );
+				},
+
+				// Live feedback while a slider moves: repaint the swatch and summary without rebuilding the row (which would drop the drag)
+				repaint: function( light ) {
+					var sw = light.el.querySelector( '.swatch' );
+					sw.className = 'swatch' + ( light.state && light.state.isOn ? ' on' : '' );
+					se.paint( sw, light.state );
+					light.el.querySelector( '.meta' ).textContent = se.describe( light );
+				},
+
+				changed: function( light, dragging ) {
+					if( dragging ) { se.repaint( light ); } else { se.render( light ); }
+					clearTimeout( se._timers[light.id] );
+					se._timers[light.id] = setTimeout( function() { delete se._timers[light.id]; se.save( light, { state: light.state } ); }, 350 );
+				},
+
+				save: function( light, body ) {
+					body.live = document.getElementById( 'seLive' ).checked;
+					hc.post( '/api/scene-light/' + encodeURIComponent( se.editor.slug ) + '/' + encodeURIComponent( light.id ), body ).then( function( r ) {
+						if( !r.ok ) { return r.text().then( function( t ) { alert( t ); } ); }
+						return r.json().then( function( result ) {
+							// A newer edit is already queued: keep the local state, that save will bring the stored one
+							if( !se._timers[light.id] ) {
+								var dragging = body.state && light.el.contains( document.activeElement ) && document.activeElement.tagName === 'INPUT';
+								light.state = result.state;
+								if( dragging ) { se.repaint( light ); } else { se.render( light ); }
+							}
+							var saved = document.getElementById( 'seSaved' );
+							saved.textContent = 'Saved';
+							clearTimeout( se._savedTimer );
+							se._savedTimer = setTimeout( function() { saved.textContent = ''; }, 1500 );
+						} );
+					} );
+				},
+
+				applyAll: function() { hc.post( '/api/scene/' + encodeURIComponent( se.editor.slug ) ); },
+
+				describe: function( light ) {
+					var s = light.state;
+					if( !s ) { return 'not in scene'; }
+					if( !s.isOn ) { return 'off'; }
+					var parts = [];
+					if( light.dimmable && s.lightLevel ) { parts.push( s.lightLevel + '%' ); }
+					if( s.colorTemperature ) { parts.push( s.colorTemperature + ' K' ); }
+					else if( s.colorHue != null ) { parts.push( 'color' ); }
+					return parts.length ? parts.join( ' · ' ) : 'on';
+				},
+
+				paint: function( el, s ) {
+					if( !s || !s.isOn ) {
+						el.style.background = '#1b1e24';
+						el.style.boxShadow = 'none';
+						return;
+					}
+					var level = s.lightLevel || 100;
+					var c = se.rgb( s, 0.25 + 0.75 * level / 100 );
+					var css = 'rgb(' + c.join( ',' ) + ')';
+					el.style.background = css;
+					el.style.boxShadow = '0 0 ' + Math.round( 4 + 14 * level / 100 ) + 'px ' + css;
+				},
+
+				// The color a state shows, scaled by brightness factor f (0-1)
+				rgb: function( s, f ) {
+					var c;
+					if( s && s.colorHue != null && s.colorSaturation != null ) { c = se.hsv( s.colorHue, s.colorSaturation, 1 ); }
+					else if( s && s.colorTemperature ) { c = se.kelvin( s.colorTemperature ); }
+					else { c = se.kelvin( 2700 ); }
+					return c.map( function( v ) { return Math.round( v * f ); } );
+				},
+
+				hsv: function( h, s, v ) {
+					var f = function( n ) { var k = ( n + h / 60 ) % 6; return v - v * s * Math.max( Math.min( k, 4 - k, 1 ), 0 ); };
+					return [ f( 5 ), f( 3 ), f( 1 ) ].map( function( x ) { return Math.round( x * 255 ); } );
+				},
+
+				// Tanner Helland's blackbody approximation, as ColorMath uses server-side
+				kelvin: function( k ) {
+					var t = Math.min( Math.max( k, 1000 ), 40000 ) / 100;
+					var r = t <= 66 ? 255 : 329.698727446 * Math.pow( t - 60, -0.1332047592 );
+					var g = t <= 66 ? 99.4708025861 * Math.log( t ) - 161.1195681661 : 288.1221695283 * Math.pow( t - 60, -0.0755148492 );
+					var b = t >= 66 ? 255 : ( t <= 19 ? 0 : 138.5177312231 * Math.log( t - 10 ) - 305.0447927307 );
+					return [ r, g, b ].map( function( x ) { return Math.round( Math.min( Math.max( x, 0 ), 255 ) ); } );
+				},
+
+				hex: function( c ) { return '#' + c.map( function( x ) { return ( '0' + x.toString( 16 ) ).slice( -2 ); } ).join( '' ); }
+			};
+
+			se.init();
+		</script>
+	</wo:if>
+</wo:PageWrapper>
