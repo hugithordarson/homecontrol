@@ -62,6 +62,11 @@
 					var root = document.getElementById( 'seRooms' );
 					se.editor = JSON.parse( root.dataset.editor );
 
+					// Every warmth slider shares one scale (warmest to coldest of all the bulbs), so the same
+					// Kelvin sits at the same spot on every row; a bulb with a narrower range stops at its own limits
+					se.tempMin = Infinity;
+					se.tempMax = -Infinity;
+
 					se.editor.rooms.forEach( function( room ) {
 						var section = document.createElement( 'section' );
 						section.className = 'room';
@@ -72,6 +77,10 @@
 
 						room.lights.forEach( function( light ) {
 							se.lights[light.id] = light;
+							if( light.temp ) {
+								se.tempMin = Math.min( se.tempMin, light.warm );
+								se.tempMax = Math.max( se.tempMax, light.cold );
+							}
 							section.appendChild( se.row( light ) );
 						} );
 
@@ -137,10 +146,14 @@
 					if( light.temp ) {
 						var temp = document.createElement( 'input' );
 						temp.type = 'range'; temp.className = 'temp';
-						temp.min = light.warm; temp.max = light.cold; temp.step = 50;
+						temp.min = se.tempMin; temp.max = se.tempMax; temp.step = 1;
 						temp.value = s.colorTemperature || Math.round( ( light.warm + light.cold ) / 2 );
-						temp.title = 'Warmth';
-						temp.oninput = function() { var st = light.state; st.colorTemperature = parseInt( this.value, 10 ); delete st.colorHue; delete st.colorSaturation; se.changed( light, true ); };
+						temp.title = 'Warmth (this bulb: ' + light.warm + '–' + light.cold + ' K)';
+						temp.oninput = function() {
+							var kelvin = Math.min( Math.max( parseInt( this.value, 10 ), light.warm ), light.cold );
+							if( String( kelvin ) !== this.value ) { this.value = kelvin; }
+							var st = light.state; st.colorTemperature = kelvin; delete st.colorHue; delete st.colorSaturation; se.changed( light, true );
+						};
 						ctl.appendChild( temp );
 					}
 
