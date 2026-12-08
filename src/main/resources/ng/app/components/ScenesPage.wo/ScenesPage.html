@@ -1,4 +1,4 @@
-<wo:PageWrapper title="Scenes" width="600px">
+<wo:PageWrapper title="Scenes" width="1600px">
 	<h1>Scenes</h1>
 
 	<wo:if condition="$hasError">
@@ -7,7 +7,8 @@
 
 	<style>
 		.scenewrap { overflow-x: auto; margin: 16px 0 28px; background: #20242c; border-radius: 12px; padding: 8px 12px 12px; }
-		table.scenes { border-collapse: separate; border-spacing: 0; }
+		table.scenes { border-collapse: separate; border-spacing: 0; width: 100%; }
+		table.scenes td.scene, table.scenes td.actions { width: 1%; }
 		table.scenes th, table.scenes td { padding: 0; }
 		table.scenes th.room { font-size: 0.75em; font-weight: normal; color: #8a93a1; text-align: left; padding: 6px 4px 4px 6px; max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px solid #39414e; }
 		table.scenes th.lname { vertical-align: bottom; padding: 6px 0 8px; font-weight: normal; font-size: 0.8em; color: #c4cad3; }
@@ -20,7 +21,7 @@
 		table.scenes td.scene .hidden { color: #8a93a1; font-size: 0.75em; font-weight: normal; margin-left: 6px; }
 		table.scenes tbody tr td { border-top: 1px solid #2b313b; }
 		table.scenes tbody tr:hover td { background: #262b34; }
-		table.scenes td.cell { width: 36px; min-width: 36px; text-align: center; padding: 6px 0 4px; }
+		table.scenes td.cell { min-width: 34px; text-align: center; padding: 6px 0 4px; }
 		table.scenes td.cell a { display: inline-flex; flex-direction: column; align-items: center; text-decoration: none; gap: 2px; }
 		table.scenes td.cell .dot { width: 20px; height: 20px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.2); box-sizing: border-box; }
 		table.scenes td.cell .lvl { font-size: 0.68em; color: #8a93a1; height: 1.1em; line-height: 1.1em; }
