@@ -222,7 +222,7 @@
 					return parts.length ? parts.join( ' · ' ) : 'on';
 				},
 
-				// Filled from the bottom up to the brightness, in the light's color: vivid for colors, pale for whites
+				// The light's color, vivid for colors and pale for whites (brightness is in the text beside it)
 				paint: function( el, s ) {
 					if( !s || !s.isOn ) {
 						el.style.background = '#1b1e24';
@@ -231,7 +231,7 @@
 					}
 					var level = s.lightLevel || 100;
 					var css = 'rgb(' + se.rgb( s ).join( ',' ) + ')';
-					el.style.background = 'linear-gradient(to top, ' + css + ' ' + level + '%, #14161a ' + level + '%)';
+					el.style.background = css;
 					el.style.boxShadow = '0 0 ' + Math.round( 2 + 10 * level / 100 ) + 'px ' + css;
 				},
 

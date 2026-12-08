@@ -168,8 +168,8 @@ public class ScenesPage extends HomeComponent {
 	}
 
 	/**
-	 * @return The cell's dot: its color filled from the bottom up to the brightness. Colors are drawn
-	 * vivid; whites are drawn pale (cream when warm, icy when cool), so a warm white never reads as orange.
+	 * @return The cell's dot in the light's color (brightness is the number under it). Colors are drawn
+	 * vivid; whites are drawn pale (cream when warm, white when cool), so a warm white never reads as orange.
 	 */
 	private static String swatchStyle( final Scene.LightState state ) {
 		final float hue;
@@ -186,8 +186,7 @@ public class ScenesPage extends HomeComponent {
 		}
 
 		final int rgb = java.awt.Color.HSBtoRGB( hue, saturation, 1f ) & 0xffffff;
-		final int level = state.lightLevel() != null ? state.lightLevel() : 100;
-		return "background: linear-gradient(to top, #%06x %d%%, #14161a %d%%)".formatted( rgb, level, level );
+		return "background: #%06x".formatted( rgb );
 	}
 
 	/** How much of a white's blackbody tint is kept when drawing it: enough to tell warm from cool, not so much it looks like a color */
