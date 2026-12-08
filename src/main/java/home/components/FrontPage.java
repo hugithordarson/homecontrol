@@ -206,7 +206,10 @@ public class FrontPage extends HomeComponent {
 			sb.append( " · color" );
 		}
 		else if( currentLight.supportsColorTemperature() ) {
-			sb.append( " · " ).append( currentLightTemperature() ).append( " K" );
+			final Integer kelvin = currentLight.attributes() != null ? currentLight.attributes().colorTemperature() : null;
+
+			// Some bulbs (seen on a KAJPLATS) stop reporting their temperature to the hub; don't present our slider default as a reading
+			sb.append( " · " ).append( kelvin != null ? kelvin + " K" : "white" );
 		}
 
 		return sb.toString();
