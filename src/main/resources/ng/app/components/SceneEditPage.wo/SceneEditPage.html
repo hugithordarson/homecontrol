@@ -182,9 +182,11 @@
 						return r.json().then( function( result ) {
 							// A newer edit is already queued: keep the local state, that save will bring the stored one
 							if( !se._timers[light.id] ) {
-								var dragging = body.state && light.el.contains( document.activeElement ) && document.activeElement.tagName === 'INPUT';
 								light.state = result.state;
-								if( dragging ) { se.repaint( light ); } else { se.render( light ); }
+								// A state save leaves the row's controls alone: rebuilding them would yank a slider out
+								// from under a drag in progress (Safari doesn't focus sliders, so there's no telling when
+								// one is held). Only adding and removing change which controls the row has.
+								if( body.state ) { se.repaint( light ); } else { se.render( light ); }
 							}
 							var saved = document.getElementById( 'seSaved' );
 							saved.textContent = 'Saved';

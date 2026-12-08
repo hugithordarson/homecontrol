@@ -42,7 +42,10 @@
 	<wo:SelectionPanel />
 
 	<script>
-		// Keep the state display fresh-ish until we grow a live feed (the selection survives the reload)
-		setTimeout( function() { if( !document.hidden ) { location.reload(); } }, 15000 );
+		// Keep the state display fresh-ish until we grow a live feed (the selection survives the reload).
+		// Hold off while the page is being used, so a reload never cuts off a slider drag.
+		var lastUse = Date.now();
+		[ 'pointerdown', 'pointermove', 'input', 'keydown' ].forEach( function( type ) { document.addEventListener( type, function() { lastUse = Date.now(); }, true ); } );
+		setInterval( function() { if( !document.hidden && Date.now() - lastUse > 15000 ) { location.reload(); } }, 5000 );
 	</script>
 </wo:PageWrapper>
