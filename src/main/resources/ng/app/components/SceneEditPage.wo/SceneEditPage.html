@@ -12,6 +12,8 @@
 		.slight + .slight { border-top: 1px solid #2b313b; }
 		.slight .swatch { width: 34px; height: 34px; border-radius: 50%; border: 2px solid #39414e; cursor: pointer; padding: 0; grid-row: span 2; }
 		.slight .swatch.on { border-color: rgba(255,255,255,0.25); }
+		.slight .swatch[draggable=true] { cursor: grab; }
+		.slight.droptarget { box-shadow: 0 0 0 2px #ffc66d inset; }
 		.slight .nm { min-width: 0; overflow-wrap: break-word; }
 		.slight .meta { color: #8a93a1; font-size: 0.8em; white-space: nowrap; text-align: right; }
 		.slight .ctl { grid-column: 2 / 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -40,7 +42,7 @@
 			<button class="big" onclick="se.applyAll()">Apply scene</button>
 		</div>
 
-		<p class="hint">This is how the scene sets each light. Changes are saved as you make them and don't touch the real lights, unless you tick <em>Show changes on the lights</em>. Tap a swatch to switch the light on or off in the scene. Dashed lights aren't part of the scene; <em>Add</em> records how they are right now.</p>
+		<p class="hint">This is how the scene sets each light. Changes are saved as you make them and don't touch the real lights, unless you tick <em>Show changes on the lights</em>. Tap a swatch to switch the light on or off in the scene; drag it onto another light to give that light the same color or white. Dashed lights aren't part of the scene; <em>Add</em> records how they are right now.</p>
 
 		<wo:if condition="$hasHubError">
 			<p class="error">Could not talk to the hub: <wo:str value="$hubError" /></p>
@@ -102,10 +104,22 @@
 					var s = light.state;
 					el.className = 'slight' + ( s ? '' : ' out' ) + ( light.reachable ? '' : ' unreachable' );
 					el.innerHTML = '';
+					el.ondragover = function( e ) { if( se.canDrop( se._drag, light ) ) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; el.classList.add( 'droptarget' ); } };
+					el.ondragleave = function( e ) { if( !el.contains( e.relatedTarget ) ) { el.classList.remove( 'droptarget' ); } };
+					el.ondrop = function( e ) { e.preventDefault(); el.classList.remove( 'droptarget' ); se.drop( se._drag, light ); };
 
-					var sw = document.createElement( 'button' );
+					var sw = document.createElement( 'span' );
 					sw.className = 'swatch' + ( s && s.isOn ? ' on' : '' );
-					sw.title = s ? 'Switch on/off in the scene' : 'Not in the scene';
+					sw.title = s ? 'Tap to switch on/off in the scene; drag onto another light to give it this color' : 'Not in the scene';
+					if( s ) {
+						sw.draggable = true;
+						sw.ondragstart = function( e ) {
+							se._drag = light;
+							e.dataTransfer.effectAllowed = 'copy';
+							e.dataTransfer.setData( 'text/plain', light.name );
+						};
+						sw.ondragend = function() { se._drag = null; document.querySelectorAll( '.slight.droptarget' ).forEach( function( r ) { r.classList.remove( 'droptarget' ); } ); };
+					}
 					se.paint( sw, s );
 					sw.onclick = function() { if( light.state ) { light.state.isOn = !light.state.isOn; se.changed( light ); } };
 					el.appendChild( sw );
@@ -190,7 +204,7 @@
 
 				save: function( light, body ) {
 					body.live = document.getElementById( 'seLive' ).checked;
-					hc.post( '/api/scene-light/' + encodeURIComponent( se.editor.slug ) + '/' + encodeURIComponent( light.id ), body ).then( function( r ) {
+					return hc.post( '/api/scene-light/' + encodeURIComponent( se.editor.slug ) + '/' + encodeURIComponent( light.id ), body ).then( function( r ) {
 						if( !r.ok ) { return r.text().then( function( t ) { alert( t ); } ); }
 						return r.json().then( function( result ) {
 							// A newer edit is already queued: keep the local state, that save will bring the stored one
@@ -207,6 +221,29 @@
 							se._savedTimer = setTimeout( function() { saved.textContent = ''; }, 1500 );
 						} );
 					} );
+				},
+
+				// Dragging a swatch onto another light gives it that light's color or white
+				canDrop: function( from, to ) {
+					if( !from || from === to || !from.state || !to.reachable ) { return false; }
+					var isColor = from.state.colorHue != null;
+					return isColor ? to.color : ( to.temp || to.color );
+				},
+
+				drop: function( from, to ) {
+					if( !se.canDrop( from, to ) ) { return; }
+					var f = from.state;
+					// A light outside the scene joins with the dragged light's whole look; one in it keeps its brightness
+					var st = to.state ? to.state : { isOn: true, lightLevel: f.lightLevel };
+					st.isOn = true;
+					delete st.colorHue; delete st.colorSaturation; delete st.colorTemperature;
+					if( f.colorHue != null ) { st.colorHue = f.colorHue; st.colorSaturation = f.colorSaturation; }
+					else { st.colorTemperature = f.colorTemperature || 2700; }
+					to.state = st;
+					se.render( to );
+					clearTimeout( se._timers[to.id] );
+					delete se._timers[to.id];
+					se.save( to, { state: st } ).then( function() { se.render( to ); } );
 				},
 
 				applyAll: function() { hc.post( '/api/scene/' + encodeURIComponent( se.editor.slug ) ); },
