@@ -199,7 +199,8 @@ public class FloorPage extends HomeComponent {
 			sb.append( " · color" );
 		}
 		else if( currentLight.supportsColorTemperature() && currentLight.attributes().colorTemperature() != null ) {
-			sb.append( " · " ).append( currentLight.attributes().colorTemperature() ).append( " K" );
+			final Integer kelvin = currentLight.attributes().colorTemperature();
+			sb.append( " · " ).append( kelvin != null ? kelvin + " K" : "white" );
 		}
 
 		return sb.toString();
