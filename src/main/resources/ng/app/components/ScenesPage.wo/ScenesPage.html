@@ -6,41 +6,80 @@
 	</wo:if>
 
 	<style>
-		.scenelist { display: flex; flex-direction: column; gap: 10px; margin: 16px 0 28px; }
-		.scenerow { display: flex; align-items: center; gap: 14px; background: #20242c; border-radius: 12px; padding: 12px 16px; }
-		.scenerow .scenename { flex: 1; min-width: 0; }
-		.scenerow .scenename strong { font-size: 1.05em; }
-		.scenerow .scenename .dim { margin-left: 8px; font-size: 0.85em; }
-		.scenerow a.scenelink { color: inherit; text-decoration: none; }
-		.scenerow a.scenelink:hover { color: #ffc66d; }
-		.scenerow .swatches { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
-		.scenerow .swatches span { width: 10px; height: 10px; border-radius: 50%; border: 1px solid #39414e; }
-		.scenerow a.apply { background: #ffc66d; color: #1c1c1c; font-weight: bold; text-decoration: none; border-radius: 8px; padding: 10px 22px; }
-		.scenerow a.apply:hover { background: #ffd68f; }
-		.scenerow .more { display: flex; gap: 4px; margin-left: 18px; padding-left: 18px; border-left: 1px solid #39414e; }
-		.scenerow .more a { color: #8a93a1; text-decoration: none; font-size: 0.85em; padding: 6px 8px; border-radius: 6px; }
-		.scenerow .more a:hover { color: #e6e6e6; background: #2b313b; }
-		.scenerow .more a.danger:hover { color: #ff9a9a; background: #3a2227; }
-		@media (max-width: 600px) { .scenerow { flex-wrap: wrap; } .scenerow .more { margin-left: 0; padding-left: 0; border-left: none; width: 100%; justify-content: flex-end; } }
+		.scenewrap { overflow-x: auto; margin: 16px 0 28px; background: #20242c; border-radius: 12px; padding: 8px 12px 12px; }
+		table.scenes { border-collapse: separate; border-spacing: 0; }
+		table.scenes th, table.scenes td { padding: 0; }
+		table.scenes th.room { font-size: 0.75em; font-weight: normal; color: #8a93a1; text-align: left; padding: 6px 4px 4px 6px; max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px solid #39414e; }
+		table.scenes th.lname { vertical-align: bottom; padding: 6px 0 8px; font-weight: normal; font-size: 0.8em; color: #c4cad3; }
+		table.scenes th.lname span { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; display: inline-block; }
+		table.scenes .first { border-left: 1px solid #39414e; }
+		table.scenes th.room + th.room { border-left: 1px solid #39414e; }
+		table.scenes th.scene, table.scenes td.scene { position: sticky; left: 0; background: #20242c; z-index: 1; text-align: left; padding-right: 14px; }
+		table.scenes td.scene a { color: #e6e6e6; text-decoration: none; font-weight: bold; white-space: nowrap; }
+		table.scenes td.scene a:hover { color: #ffc66d; }
+		table.scenes td.scene .hidden { color: #8a93a1; font-size: 0.75em; font-weight: normal; margin-left: 6px; }
+		table.scenes tbody tr td { border-top: 1px solid #2b313b; }
+		table.scenes tbody tr:hover td { background: #262b34; }
+		table.scenes td.cell { width: 36px; min-width: 36px; text-align: center; padding: 6px 0 4px; }
+		table.scenes td.cell a { display: inline-flex; flex-direction: column; align-items: center; text-decoration: none; gap: 2px; }
+		table.scenes td.cell .dot { width: 20px; height: 20px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.2); box-sizing: border-box; }
+		table.scenes td.cell .lvl { font-size: 0.68em; color: #8a93a1; height: 1.1em; line-height: 1.1em; }
+		table.scenes td.cell.off .dot { background: #111317; border-color: #4a5260; }
+		table.scenes td.cell.asis .dot { background: none; border: 1px dashed #4a5260; }
+		table.scenes td.actions { white-space: nowrap; padding-left: 14px; }
+		table.scenes td.actions a { color: #8a93a1; text-decoration: none; font-size: 0.85em; padding: 5px 7px; border-radius: 6px; }
+		table.scenes td.actions a:hover { color: #e6e6e6; background: #2b313b; }
+		table.scenes td.actions a.apply { background: #ffc66d; color: #1c1c1c; font-weight: bold; padding: 6px 14px; margin-right: 6px; }
+		table.scenes td.actions a.apply:hover { background: #ffd68f; }
+		table.scenes td.actions a.danger:hover { color: #ff9a9a; background: #3a2227; }
+		.legend { display: flex; flex-wrap: wrap; gap: 18px; color: #8a93a1; font-size: 0.85em; margin-top: -16px; margin-bottom: 24px; }
+		.legend span { display: inline-flex; align-items: center; gap: 6px; }
+		.legend .dot { width: 14px; height: 14px; border-radius: 50%; display: inline-block; box-sizing: border-box; }
 	</style>
 
 	<wo:if condition="$hasScenes">
-		<div class="scenelist">
-			<wo:repetition list="$scenes" item="$currentScene">
-				<div class="scenerow">
-					<span class="scenename">
-						<wo:container elementName="a" class="scenelink" href="$currentSceneEditURL" title="See and edit each light in this scene"><strong><wo:str value="$currentScene.name" /></strong></wo:container><span class="dim"><wo:str value="$currentScene.lightCount" /> lights</span>
-						<wo:container elementName="a" class="swatches" href="$currentSceneEditURL"><wo:repetition list="$currentSceneSwatches" item="$currentSwatch"><wo:container elementName="span" style="$currentSwatch"></wo:container></wo:repetition></wo:container>
-					</span>
-					<wo:link action="$applyCurrentScene" class="apply">Apply</wo:link>
-					<span class="more">
-						<wo:container elementName="a" href="$currentSceneEditURL" title="See and edit each light in this scene">Edit</wo:container>
-						<wo:link action="$updateCurrentScene" title="Re-capture the lights as they are now into this scene">Update</wo:link>
-						<wo:container elementName="a" href="#" onclick="$currentSceneRenameJS">Rename</wo:container>
-						<wo:link action="$deleteCurrentScene" class="danger" title="Delete this scene">Delete</wo:link>
-					</span>
-				</div>
-			</wo:repetition>
+		<div class="scenewrap">
+			<table class="scenes">
+				<thead>
+					<tr>
+						<th class="scene" rowspan="2"></th>
+						<wo:repetition list="$rooms" item="$currentRoom">
+							<wo:container elementName="th" class="room" colspan="$currentRoomColspan" title="$currentRoom.name"><wo:str value="$currentRoom.name" /></wo:container>
+						</wo:repetition>
+						<th rowspan="2"></th>
+					</tr>
+					<tr>
+						<wo:repetition list="$lights" item="$currentLight">
+							<wo:container elementName="th" class="$currentLightHeaderClass" title="$currentLight.name"><span><wo:str value="$currentLight.name" /></span></wo:container>
+						</wo:repetition>
+					</tr>
+				</thead>
+				<tbody>
+					<wo:repetition list="$scenes" item="$currentScene">
+						<tr>
+							<td class="scene">
+								<wo:container elementName="a" href="$currentSceneEditURL" title="See and edit each light in this scene"><wo:str value="$currentScene.name" /></wo:container>
+								<wo:if condition="$currentSceneHasHidden"><wo:container elementName="span" class="hidden" title="$currentSceneHiddenTitle">+<wo:str value="$currentSceneHiddenCount" /></wo:container></wo:if>
+							</td>
+							<wo:repetition list="$lights" item="$currentLight">
+								<wo:container elementName="td" class="$currentCellClass" title="$currentCellTitle"><wo:container elementName="a" href="$currentSceneEditURL"><wo:container elementName="span" class="dot" style="$currentCellStyle"></wo:container><span class="lvl"><wo:str value="$currentCellLevel" /></span></wo:container></wo:container>
+							</wo:repetition>
+							<td class="actions">
+								<wo:link action="$applyCurrentScene" class="apply">Apply</wo:link>
+								<wo:container elementName="a" href="$currentSceneEditURL" title="See and edit each light in this scene">Edit</wo:container>
+								<wo:link action="$updateCurrentScene" title="Re-capture the lights as they are now into this scene">Update</wo:link>
+								<wo:container elementName="a" href="#" onclick="$currentSceneRenameJS">Rename</wo:container>
+								<wo:link action="$deleteCurrentScene" class="danger" title="Delete this scene">Delete</wo:link>
+							</td>
+						</tr>
+					</wo:repetition>
+				</tbody>
+			</table>
+		</div>
+		<div class="legend">
+			<span><span class="dot" style="background: #ffb257"></span>on, in its color (number = brightness)</span>
+			<span><span class="dot" style="background: #111317; border: 1px solid #4a5260"></span>switched off</span>
+			<span><span class="dot" style="border: 1px dashed #4a5260"></span>left as it is</span>
 		</div>
 	</wo:if>
 

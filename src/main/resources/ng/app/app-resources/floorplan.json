@@ -5,7 +5,7 @@
 		{"id": "forstofa", "name": "Forstofa", "hubRoom": "Forstofa", "polygon": [[300, 2880], [3380, 2880], [3380, 5050], [300, 5050]], "label": [1840, 4050]},
 		{"id": "office", "name": "Örnólfur", "hubRoom": null, "polygon": [[300, 5050], [3380, 5050], [3380, 7630], [300, 7630]], "label": [1840, 6440]},
 		{"id": "room97", "name": "Álfrún", "hubRoom": null, "polygon": [[300, 7630], [3380, 7630], [3380, 10750], [300, 10750]], "label": [1840, 9250]},
-		{"id": "kitchen", "name": "Eldhús", "hubRoom": "Kitchen", "polygon": [[3380, 300], [7390, 300], [7390, 3300], [3380, 3300]], "label": [5385, 1900]},
+		{"id": "kitchen", "name": "Eldhús", "hubRoom": "Eldhús", "polygon": [[3380, 300], [7390, 300], [7390, 3300], [3380, 3300]], "label": [5385, 1900]},
 		{"id": "dining", "name": "Borðstofa", "hubRoom": "Borðstofa", "polygon": [[3380, 3300], [7390, 3300], [7390, 5140], [8870, 5140], [8870, 6500], [3380, 6500]], "label": [5800, 4950]},
 		{"id": "living", "name": "Stofan", "hubRoom": "Stofan", "polygon": [[3380, 6500], [8870, 6500], [8870, 10750], [3380, 10750]], "label": [6125, 8700]},
 		{"id": "bath", "name": "Baðherbergi", "hubRoom": "Baðherbergi", "polygon": [[7390, 300], [9900, 300], [9900, 3300], [7390, 3300]], "label": [8645, 1900]},
@@ -13,7 +13,7 @@
 		{"id": "gangur-innri", "name": "Gangur innri", "hubRoom": "Gangur innri", "polygon": [[8870, 5140], [10500, 5140], [10500, 7950], [8870, 7950]], "label": [9685, 6600], "labelSize": 240},
 		{"id": "skrifstofa", "name": "Skrifstofa", "hubRoom": "Skrifstofa", "polygon": [[8870, 7950], [10500, 7950], [10500, 10750], [8870, 10750]], "label": [9685, 9400], "labelSize": 260},
 		{"id": "bedroom", "name": "Svefnherbergi", "hubRoom": "Svefnherbergi", "polygon": [[9900, 300], [13100, 300], [13100, 5140], [9900, 5140]], "label": [11500, 2800]},
-		{"id": "orlygur", "name": "Örlygur", "hubRoom": null, "polygon": [[10500, 5140], [13100, 5140], [13100, 11300], [10500, 11300]], "label": [11800, 8300]},
+		{"id": "orlygur", "name": "Örlygur", "hubRoom": "Örlygur", "polygon": [[10500, 5140], [13100, 5140], [13100, 11300], [10500, 11300]], "label": [11800, 8300]},
 		{"id": "storage-ne", "name": "Geymsla", "hubRoom": null, "polygon": [[13100, 300], [15000, 300], [15000, 4550], [13100, 4550]], "label": [14050, 2450]},
 		{"id": "balcony", "name": "Svalir", "hubRoom": null, "polygon": [[6900, 10750], [10500, 10750], [10500, 12400], [6900, 12400]], "label": [8700, 11650]}
 	]
