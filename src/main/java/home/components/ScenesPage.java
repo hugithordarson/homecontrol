@@ -167,21 +167,31 @@ public class ScenesPage extends HomeComponent {
 		return "%d of this scene's lights are on a hub that's out of reach right now".formatted( currentSceneHiddenCount() );
 	}
 
+	/**
+	 * @return The cell's dot: its color filled from the bottom up to the brightness. Colors are drawn
+	 * vivid; whites are drawn pale (cream when warm, icy when cool), so a warm white never reads as orange.
+	 */
 	private static String swatchStyle( final Scene.LightState state ) {
-		double[] hs;
+		final float hue;
+		final float saturation;
 
 		if( state.colorHue() != null && state.colorSaturation() != null ) {
-			hs = new double[] { state.colorHue(), Math.clamp( state.colorSaturation(), 0d, 1d ) };
+			hue = (float)( state.colorHue() / 360d );
+			saturation = (float)Math.clamp( state.colorSaturation(), 0d, 1d );
 		}
 		else {
-			hs = home.dirigera.ColorMath.kelvinToHueSat( state.colorTemperature() != null ? state.colorTemperature() : 2700 );
+			final double[] hs = home.dirigera.ColorMath.kelvinToHueSat( state.colorTemperature() != null ? state.colorTemperature() : 2700 );
+			hue = (float)( hs[0] / 360d );
+			saturation = (float)( hs[1] * WHITE_SATURATION );
 		}
 
+		final int rgb = java.awt.Color.HSBtoRGB( hue, saturation, 1f ) & 0xffffff;
 		final int level = state.lightLevel() != null ? state.lightLevel() : 100;
-		final float brightness = (float)( 0.25 + 0.75 * level / 100d );
-		final int rgb = java.awt.Color.HSBtoRGB( (float)( hs[0] / 360d ), (float)hs[1], brightness ) & 0xffffff;
-		return "background: #%06x".formatted( rgb );
+		return "background: linear-gradient(to top, #%06x %d%%, #14161a %d%%)".formatted( rgb, level, level );
 	}
+
+	/** How much of a white's blackbody tint is kept when drawing it: enough to tell warm from cool, not so much it looks like a color */
+	private static final double WHITE_SATURATION = 0.4;
 
 	public NGActionResults captureScene() {
 		if( newSceneName == null || newSceneName.isBlank() ) {
