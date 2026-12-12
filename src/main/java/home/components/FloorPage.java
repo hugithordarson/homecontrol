@@ -94,41 +94,7 @@ public class FloorPage extends HomeComponent {
 	 * the Kelvin value for white mode — dimmed with the bulb's brightness
 	 */
 	public String currentFill() {
-		final Hub.RoomGroup group = currentGroup();
-
-		if( group == null ) {
-			return "#171a1f";
-		}
-
-		if( !group.anyOn() ) {
-			return "#20242c";
-		}
-
-		for( final Device light : group.lights() ) {
-			if( !light.on() || light.attributes() == null ) {
-				continue;
-			}
-
-			final Device.Attributes a = light.attributes();
-			final Integer level = a.lightLevel();
-			final float brightness = 0.45f + 0.4f * ( level != null ? level : 100 ) / 100f;
-
-			if( light.inColorMode() && a.colorHue() != null && a.colorSaturation() != null ) {
-				return hex( a.colorHue(), Math.clamp( a.colorSaturation(), 0d, 1d ), brightness );
-			}
-
-			if( a.colorTemperature() != null ) {
-				final double[] hs = home.dirigera.ColorMath.kelvinToHueSat( a.colorTemperature() );
-				return hex( hs[0], hs[1], brightness );
-			}
-		}
-
-		return "#6b5327";
-	}
-
-	private static String hex( final double hue, final double saturation, final float brightness ) {
-		final int rgb = java.awt.Color.HSBtoRGB( (float)(hue / 360d), (float)saturation, brightness );
-		return "#%06x".formatted( rgb & 0xffffff );
+		return home.LightDisplay.roomFill( currentGroup() );
 	}
 
 	public String currentLabelX() {
@@ -160,19 +126,11 @@ public class FloorPage extends HomeComponent {
 	}
 
 	public String currentLightRowClass() {
-		return "light" + ( currentLight.on() ? " on" : "" ) + ( currentLight.reachable() ? "" : " unreachable" );
+		return home.LightDisplay.cssClass( currentLight );
 	}
 
 	public String currentLightBulbStyle() {
-		if( !currentLight.on() || !currentLight.inColorMode() || currentLight.attributes().colorHue() == null ) {
-			return "";
-		}
-
-		final int rgb = java.awt.Color.HSBtoRGB(
-				(float)(currentLight.attributes().colorHue() / 360d),
-				(float)Math.clamp( currentLight.attributes().colorSaturation() == null ? 1d : currentLight.attributes().colorSaturation(), 0d, 1d ),
-				1f );
-		return "color: #%06x".formatted( rgb & 0xffffff );
+		return home.LightDisplay.bulbStyle( currentLight );
 	}
 
 	public String currentLightToggleJS() {
@@ -180,30 +138,7 @@ public class FloorPage extends HomeComponent {
 	}
 
 	public String currentLightMeta() {
-		if( !currentLight.reachable() ) {
-			return "unreachable";
-		}
-
-		if( !currentLight.on() ) {
-			return "off";
-		}
-
-		final StringBuilder sb = new StringBuilder();
-		final Integer level = currentLight.attributes() != null ? currentLight.attributes().lightLevel() : null;
-
-		if( currentLight.dimmable() && level != null ) {
-			sb.append( level ).append( '%' );
-		}
-
-		if( currentLight.inColorMode() ) {
-			sb.append( " · color" );
-		}
-		else if( currentLight.supportsColorTemperature() && currentLight.attributes().colorTemperature() != null ) {
-			final Integer kelvin = currentLight.attributes().colorTemperature();
-			sb.append( " · " ).append( kelvin != null ? kelvin + " K" : "white" );
-		}
-
-		return sb.toString();
+		return home.LightDisplay.meta( currentLight );
 	}
 
 	public String currentRoomCyclable() {
@@ -217,13 +152,11 @@ public class FloorPage extends HomeComponent {
 	}
 
 	public int currentLightLevel() {
-		final Integer level = currentLight.attributes() != null ? currentLight.attributes().lightLevel() : null;
-		return level != null ? level : 100;
+		return home.LightDisplay.level( currentLight );
 	}
 
 	public int currentLightTemperature() {
-		final Integer kelvin = currentLight.attributes() != null ? currentLight.attributes().colorTemperature() : null;
-		return kelvin != null ? kelvin : 2700;
+		return home.LightDisplay.kelvin( currentLight );
 	}
 
 	public int currentLightWarmest() {
@@ -235,11 +168,7 @@ public class FloorPage extends HomeComponent {
 	}
 
 	public String currentLightColorHex() {
-		final Device.Attributes attributes = currentLight.attributes();
-		final double hue = attributes != null && attributes.colorHue() != null ? attributes.colorHue() : 0;
-		final double saturation = attributes != null && attributes.colorSaturation() != null ? Math.clamp( attributes.colorSaturation(), 0d, 1d ) : 0;
-		final int rgb = java.awt.Color.HSBtoRGB( (float)(hue / 360d), (float)saturation, 1f );
-		return "#%06x".formatted( rgb & 0xffffff );
+		return home.LightDisplay.colorHex( currentLight );
 	}
 
 	public String currentHasColor() {

@@ -131,13 +131,11 @@ public class FrontPage extends HomeComponent {
 	// Lights
 
 	public int currentLightLevel() {
-		final Integer level = currentLight.attributes() != null ? currentLight.attributes().lightLevel() : null;
-		return level != null ? level : 100;
+		return home.LightDisplay.level( currentLight );
 	}
 
 	public int currentLightTemperature() {
-		final Integer kelvin = currentLight.attributes() != null ? currentLight.attributes().colorTemperature() : null;
-		return kelvin != null ? kelvin : 2700;
+		return home.LightDisplay.kelvin( currentLight );
 	}
 
 	public int currentLightWarmest() {
@@ -149,35 +147,21 @@ public class FrontPage extends HomeComponent {
 	}
 
 	public String currentLightClass() {
-		final StringBuilder sb = new StringBuilder( "light" );
-
-		if( currentLight.on() ) {
-			sb.append( " on" );
-		}
-
-		if( !currentLight.reachable() ) {
-			sb.append( " unreachable" );
-		}
-
-		return sb.toString();
+		return home.LightDisplay.cssClass( currentLight );
 	}
 
 	/**
 	 * @return The bulb's color as hex at full brightness (color bulbs), for the swatch and the bulb icon
 	 */
 	public String currentLightColorHex() {
-		final Device.Attributes attributes = currentLight.attributes();
-		final double hue = attributes != null && attributes.colorHue() != null ? attributes.colorHue() : 0;
-		final double saturation = attributes != null && attributes.colorSaturation() != null ? Math.clamp( attributes.colorSaturation(), 0d, 1d ) : 0;
-		final int rgb = java.awt.Color.HSBtoRGB( (float)(hue / 360d), (float)saturation, 1f );
-		return "#%06x".formatted( rgb & 0xffffff );
+		return home.LightDisplay.colorHex( currentLight );
 	}
 
 	/**
 	 * @return The bulb icon tinted with the bulb's actual color when it's lit in color mode
 	 */
 	public String currentLightBulbStyle() {
-		return currentLight.on() && currentLight.inColorMode() ? "color: " + currentLightColorHex() : "";
+		return home.LightDisplay.bulbStyle( currentLight );
 	}
 
 	public String currentLightToggleJS() {
@@ -188,31 +172,7 @@ public class FrontPage extends HomeComponent {
 	 * @return A one-line state summary: brightness plus color or temperature
 	 */
 	public String currentLightMeta() {
-		if( !currentLight.reachable() ) {
-			return "unreachable";
-		}
-
-		if( !currentLight.on() ) {
-			return "off";
-		}
-
-		final StringBuilder sb = new StringBuilder();
-
-		if( currentLight.dimmable() ) {
-			sb.append( currentLightLevel() ).append( '%' );
-		}
-
-		if( currentLight.inColorMode() ) {
-			sb.append( " · color" );
-		}
-		else if( currentLight.supportsColorTemperature() ) {
-			final Integer kelvin = currentLight.attributes() != null ? currentLight.attributes().colorTemperature() : null;
-
-			// Some bulbs (seen on a KAJPLATS) stop reporting their temperature to the hub; don't present our slider default as a reading
-			sb.append( " · " ).append( kelvin != null ? kelvin + " K" : "white" );
-		}
-
-		return sb.toString();
+		return home.LightDisplay.meta( currentLight );
 	}
 
 }
