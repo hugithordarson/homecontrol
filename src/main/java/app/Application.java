@@ -53,6 +53,7 @@ public class Application extends NGApplication {
 
 		// The control endpoints the dashboard's javascript (and the iOS app) talks to
 		routes.map( "/api/state", this::state );
+		routes.map( "/api/events", this::events );
 		routes.map( "/api/all/*", this::allLights );
 		routes.map( "/api/room/*", this::room );
 		routes.map( "/api/toggle/*", this::toggleDevice );
@@ -82,6 +83,17 @@ public class Application extends NGApplication {
 	 */
 	private NGActionResults state( NGRequest request ) {
 		return json( home.StateFeed.json() );
+	}
+
+	/**
+	 * GET /api/events — live light state as server-sent events, for as long as the page stays open (see LiveFeed)
+	 */
+	private NGActionResults events( NGRequest request ) {
+		final NGResponse response = NGResponses.streaming( home.LiveFeed.listen() );
+		response.setHeader( "content-type", "text/event-stream; charset=utf-8" );
+		response.setHeader( "cache-control", "no-cache" );
+		response.setHeader( "x-accel-buffering", "no" );
+		return response;
 	}
 
 	/**

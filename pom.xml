@@ -13,7 +13,8 @@
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
 
-		<ng.version>0.1.7</ng.version>
+		<!-- 0.1.8 (unreleased, ng-objects' request-model branch) streams a response of unknown length as it's read, which /api/events needs -->
+		<ng.version>0.1.8-SNAPSHOT</ng.version>
 	</properties>
 
 	<build>

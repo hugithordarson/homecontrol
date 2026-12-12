@@ -94,10 +94,46 @@
 				},
 				// The hub applies commands asynchronously (202); give a whole-house change a beat to land before re-reading state
 				reloadSoon: function() { setTimeout( function() { location.reload(); }, 800 ); },
-				all: function( state ) { hc.post( '/api/all/' + state ).then( hc.reloadSoon ); },
-				room: function( id, state ) { hc.post( '/api/room/' + id + '/' + state ).then( hc.reloadSoon ); },
-				toggle: function( id ) { hc.post( '/api/toggle/' + id ).then( hc.reloadSoon ); },
-				scene: function( slug ) { hc.post( '/api/scene/' + slug ).then( hc.reloadSoon ); },
+				// After a light change: the live feed shows it as it lands; without the feed, reload to see it
+				refresh: function() { if( !hc.liveConnected ) { hc.reloadSoon(); } },
+				all: function( state ) { hc.post( '/api/all/' + state ).then( hc.refresh ); },
+				room: function( id, state ) { hc.post( '/api/room/' + id + '/' + state ).then( hc.refresh ); },
+				toggle: function( id ) { hc.post( '/api/toggle/' + id ).then( hc.refresh ); },
+				scene: function( slug ) { hc.post( '/api/scene/' + slug ).then( hc.refresh ); },
+
+				// ---- Live feed: /api/events pushes every light's look whenever it changes; patch the page in place ----
+				liveConnected: false,
+				lastUse: 0,
+				live: function() {
+					if( !window.EventSource || !document.querySelector( '.light[data-id], .region[data-room]' ) ) { return; }
+					// Note when the page is being handled, so a pushed update never moves a control under the user's finger
+					[ 'pointerdown', 'pointermove', 'input', 'keydown' ].forEach( function( type ) { document.addEventListener( type, function() { hc.lastUse = Date.now(); }, true ); } );
+					var source = new EventSource( '/api/events' );
+					source.onopen = function() { hc.liveConnected = true; };
+					source.onerror = function() { hc.liveConnected = false; }; // EventSource reconnects by itself
+					source.addEventListener( 'lights', function( ev ) { hc.applyLive( JSON.parse( ev.data ) ); } );
+				},
+				applyLive: function( update ) {
+					document.querySelectorAll( '.light[data-id]' ).forEach( function( el ) {
+						var l = update.lights[el.dataset.id];
+						if( !l ) { return; }
+						el.className = l.cls + ( hc.sel.has( el.dataset.id ) ? ' selected' : '' );
+						el.dataset.level = l.level;
+						el.dataset.kelvin = l.kelvin;
+						el.dataset.hex = l.hex;
+						var bulb = el.querySelector( '.bulb' ); if( bulb ) { bulb.setAttribute( 'style', l.bulb ); }
+						var meta = el.querySelector( '.lightmeta' ); if( meta ) { meta.textContent = l.meta; }
+					} );
+					document.querySelectorAll( '.region[data-room]' ).forEach( function( r ) {
+						var room = update.rooms[r.dataset.room];
+						if( !room ) { return; }
+						r.setAttribute( 'fill', room.fill );
+						r.classList.toggle( 'on', room.on );
+					} );
+					// Re-seed the panel's sliders from the new state, unless they're being used right now
+					if( Date.now() - hc.lastUse > 3000 ) { hc.updatePanel(); }
+				},
+
 				cycle: function( id ) { hc.post( '/api/cycle/' + id ).then( hc.reloadSoon ); },
 				renameRoom: function( id, currentName ) {
 					var name = prompt( 'New room name:', currentName );
@@ -244,8 +280,8 @@
 					var body = Object.assign( { lights: ids || Array.from( hc.sel ) }, attrs );
 					return hc.post( '/api/batch', body );
 				},
-				selOn: function() { hc.batch( { isOn: true } ).then( hc.reloadSoon ); },
-				selOff: function() { hc.batch( { isOn: false } ).then( hc.reloadSoon ); },
+				selOn: function() { hc.batch( { isOn: true } ).then( hc.refresh ); },
+				selOff: function() { hc.batch( { isOn: false } ).then( hc.refresh ); },
 				selLevel: function( v ) { hc.debounced( 'selLevel', 200, function() { hc.batch( { lightLevel: parseInt( v, 10 ) } ); } ); },
 				selTemp: function( k ) { hc.debounced( 'selTemp', 200, function() { hc.batch( { colorTemperature: parseInt( k, 10 ) } ); } ); },
 				selColor: function( hex ) { hc.debounced( 'selColor', 200, function() { var hs = hc.hexToHueSat( hex ); hc.batch( { colorHue: hs.hue, colorSaturation: parseFloat( hs.sat ) } ); } ); },
@@ -279,10 +315,10 @@
 							if( !group.length ) { return null; }
 							var hs = hc.hexToHueSat( attrs.multi[i] );
 							return hc.batch( Object.assign( {}, base, { colorHue: hs.hue, colorSaturation: parseFloat( hs.sat ) } ), group );
-						} ) ).then( hc.reloadSoon );
+						} ) ).then( hc.refresh );
 						return;
 					}
-					hc.batch( Object.assign( {}, base, attrs ), ids ).then( hc.reloadSoon );
+					hc.batch( Object.assign( {}, base, attrs ), ids ).then( hc.refresh );
 				},
 				mixColors: function() { return Array.from( document.querySelectorAll( '#selMixRow input.mix' ) ).map( function( i ) { return i.value; } ); },
 				mixApply: function() { hc.applyAttrs( { multi: hc.mixColors() }, Array.from( hc.sel ), false ); },
@@ -420,6 +456,6 @@
 		<wo:container elementName="main" style="$mainStyle">
 			<wo:content />
 		</wo:container>
-		<script>hc.updateThunderButton(); hc.loadSelection();</script>
+		<script>hc.updateThunderButton(); hc.loadSelection(); hc.live();</script>
 	</body>
 </html>
