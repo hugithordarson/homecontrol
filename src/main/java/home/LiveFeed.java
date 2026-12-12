@@ -80,6 +80,7 @@ public class LiveFeed {
 
 	private static synchronized void startPollerIfNeeded() {
 		if( _poller == null ) {
+			logger.info( "Live feed: started polling the lights" );
 			_poller = Thread.ofVirtual().name( "LiveFeed poller" ).start( LiveFeed::poll );
 		}
 	}
@@ -89,6 +90,7 @@ public class LiveFeed {
 	 */
 	private static synchronized boolean stopPollerIfIdle() {
 		if( listeners.isEmpty() ) {
+			logger.info( "Live feed: nobody's listening, stopped polling" );
 			_poller = null;
 			return true;
 		}

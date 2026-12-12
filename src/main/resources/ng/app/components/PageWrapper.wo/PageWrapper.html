@@ -108,10 +108,20 @@
 					if( !window.EventSource || !document.querySelector( '.light[data-id], .region[data-room]' ) ) { return; }
 					// Note when the page is being handled, so a pushed update never moves a control under the user's finger
 					[ 'pointerdown', 'pointermove', 'input', 'keydown' ].forEach( function( type ) { document.addEventListener( type, function() { hc.lastUse = Date.now(); }, true ); } );
-					var source = new EventSource( '/api/events' );
-					source.onopen = function() { hc.liveConnected = true; };
-					source.onerror = function() { hc.liveConnected = false; }; // EventSource reconnects by itself
-					source.addEventListener( 'lights', function( ev ) { hc.applyLive( JSON.parse( ev.data ) ); } );
+					// A hidden tab lets go of the feed (no polling the hubs for a page nobody's looking at) and picks it up again when shown
+					var source = null;
+					var connect = function() {
+						if( source || document.hidden ) { return; }
+						source = new EventSource( '/api/events' );
+						source.onopen = function() { hc.liveConnected = true; };
+						source.onerror = function() { hc.liveConnected = false; }; // EventSource reconnects by itself
+						source.addEventListener( 'lights', function( ev ) { hc.applyLive( JSON.parse( ev.data ) ); } );
+					};
+					document.addEventListener( 'visibilitychange', function() {
+						if( document.hidden && source ) { source.close(); source = null; hc.liveConnected = false; }
+						else { connect(); }
+					} );
+					connect();
 				},
 				applyLive: function( update ) {
 					document.querySelectorAll( '.light[data-id]' ).forEach( function( el ) {
