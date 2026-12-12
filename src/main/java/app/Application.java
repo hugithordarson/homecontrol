@@ -29,6 +29,15 @@ public class Application extends NGApplication {
 		} ) );
 	}
 
+	/**
+	 * Always Jetty. FIXME: ng 0.1.8 takes the WOAdaptor property as the adaptor's class name, and wotaskd passes WO's
+	 * "WODefaultAdaptor" to every instance, so a deployed app fails to start. Remove once ng ignores that value // 2026-12-12
+	 */
+	@Override
+	public String adaptorClassName() {
+		return "ng.adaptor.jetty.NGAdaptorJetty";
+	}
+
 	@Override
 	public Elements elements() {
 		return super
