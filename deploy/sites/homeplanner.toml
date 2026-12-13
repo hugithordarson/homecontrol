@@ -1,0 +1,5 @@
+# homeplanner from outside: a Let's Encrypt certificate, plain HTTP redirects to HTTPS
+[[sites]]
+name = "homeplanner"
+hostnames = [ "hraunteigur.rebbi.is" ]
+app = "homeplanner"
