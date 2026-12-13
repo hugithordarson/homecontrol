@@ -1,0 +1,15 @@
+# HomeControl from outside: a Let's Encrypt certificate, plain HTTP redirects to HTTPS
+[[sites]]
+name = "homecontrol"
+hostnames = [ "hraunteigur.rebbi.is" ]
+app = "HomeControl"
+
+# HomeControl on the LAN: plain HTTP stays plain (the Mac SE relay can't speak modern TLS, deploy.sh checks http://10.0.1.40/).
+# Let's Encrypt can't validate a private address, so HTTPS here gets a self-signed certificate.
+[[sites]]
+name = "homecontrol-lan"
+hostnames = [ "ljos.rebbi.is", "10.0.1.40" ]
+app = "HomeControl"
+canonicalRedirect = false
+httpsRedirect = false
+tls = { mode = "manual", cert = "/opt/webobjects/tls/lan-cert.pem", key = "/opt/webobjects/tls/lan-key.pem" }

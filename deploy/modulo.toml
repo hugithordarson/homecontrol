@@ -1,0 +1,21 @@
+# modulo's front-end config, installed as /opt/webobjects/modulo.toml (mode 600, it holds passwords).
+# Sites live in one file per app under sites/. Changing [frontend], [admin] or [wotaskd] needs a
+# restart; sites and [acme] reload with: curl -X POST -u :<admin password> localhost:45678/reload
+include = [ "sites/*.toml" ]
+
+[frontend]
+httpPort     = 80
+httpsPort    = 443
+accessLogDir = "/opt/webobjects/log/access"
+
+[admin]
+password = "ADMIN_PASSWORD"
+
+[wotaskd]
+host     = "10.0.1.40"
+port     = 1085
+password = "WOTASKD_PASSWORD_HASH"
+
+[acme]
+email   = "ACME_EMAIL"
+storage = "/opt/webobjects/acme"
