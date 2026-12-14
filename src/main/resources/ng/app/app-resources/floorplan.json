@@ -1,5 +1,5 @@
 {
-	"comment": "Schematic floor plan traced from the architect's drawing, coordinates in mm. hubRoom must match a room name on the hub exactly — null means the region is display-only (rooms without smart lighting). labelSize (optional) overrides the label font size for narrow regions.",
+	"comment": "Schematic floor plan traced from the architect's drawing, coordinates in mm. hubRoomId is the hub room the region shows (matched first, so renaming the room is fine); hubRoom is its name, a readable label and the fallback match if the id changes (a re-paired hub) — null means the region is display-only (rooms without smart lighting). labelSize (optional) overrides the label font size for narrow regions.",
 	"regions": [
 		{"id": "stairs", "name": "Stigagangur", "hubRoom": null, "polygon": [[300, 300], [3380, 300], [3380, 2880], [300, 2880]], "label": [1840, 1700]},
 		{"id": "forstofa", "name": "Forstofa", "hubRoom": "Forstofa", "hubRoomId": "e1e388d7-89ac-47d4-8159-1dbff89f9d6b", "polygon": [[300, 2880], [3380, 2880], [3380, 5050], [300, 5050]], "label": [1840, 4050]},

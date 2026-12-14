@@ -99,13 +99,28 @@ public class Hub {
 	 * contributes a fetchErrors() entry instead of an exception.
 	 */
 	public static List<Device> lights() {
+		return fetch().lights();
+	}
+
+	/**
+	 * What one full fetch saw: the lights (as lights() returns them), the id of every
+	 * device any hub reported (hidden ones and non-lights included), the hubs that
+	 * answered, and the failures. Lets a caller tell a device that's gone from one
+	 * whose hub just couldn't be asked.
+	 */
+	public record Fetch( List<Device> lights, java.util.Set<String> deviceIds, java.util.Set<String> answeredHubs, List<String> errors ) {}
+
+	public static Fetch fetch() {
 		final java.util.Queue<Device> collected = new java.util.concurrent.ConcurrentLinkedQueue<>();
+		final java.util.Set<String> deviceIds = ConcurrentHashMap.newKeySet();
+		final java.util.Set<String> answered = ConcurrentHashMap.newKeySet();
+		final List<String> errors = new CopyOnWriteArrayList<>();
 		_fetchErrors.clear();
 
 		try( final var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor() ) {
 			for( final HubConfig hub : hubs() ) {
 				if( _downHubs.containsKey( hub.address() ) ) {
-					_fetchErrors.add( "%s: unreachable, retrying in the background".formatted( hub.name() ) );
+					errors.add( "%s: unreachable, retrying in the background".formatted( hub.name() ) );
 					probeDownHub( hub );
 					continue;
 				}
@@ -114,6 +129,7 @@ public class Hub {
 					try {
 						for( final Device device : client( hub ).devices() ) {
 							_deviceHub.put( device.id(), hub.address() );
+							deviceIds.add( device.id() );
 
 							if( device.room() != null ) {
 								_roomHub.put( device.room().id(), hub.address() );
@@ -123,11 +139,13 @@ public class Hub {
 								collected.add( device );
 							}
 						}
+
+						answered.add( hub.address() );
 					}
 					catch( final Exception e ) {
 						logger.warn( "Fetch from hub '{}' ({}) failed: {}", hub.name(), hub.address(), e.toString() );
 						_downHubs.put( hub.address(), System.currentTimeMillis() + HUB_RETRY_MS );
-						_fetchErrors.add( "%s: %s".formatted( hub.name(), e.getMessage() ) );
+						errors.add( "%s: %s".formatted( hub.name(), e.getMessage() ) );
 					}
 				} );
 			}
@@ -135,9 +153,10 @@ public class Hub {
 
 		final List<Device> all = new ArrayList<>( collected );
 		all.sort( Comparator.comparing( Device::roomName ).thenComparing( Device::name ) );
+		_fetchErrors.addAll( errors );
 		_lightsSnapshot = all;
 		_lightsSnapshotTime = System.currentTimeMillis();
-		return all;
+		return new Fetch( all, java.util.Set.copyOf( deviceIds ), java.util.Set.copyOf( answered ), List.copyOf( errors ) );
 	}
 
 	/**
@@ -335,13 +354,23 @@ public class Hub {
 	/**
 	 * Sends each light its attributes as a manual command. One light failing doesn't stop
 	 * the rest ("all off" shouldn't leave half the house on); once every light has had its
-	 * turn, failures are reported together.
+	 * turn, failures are reported together. A hub that can't be reached at all (rather than
+	 * refusing one command) is skipped for the rest of the run: each attempt on it costs
+	 * several seconds of timeouts, and twenty of them would outlast any client waiting.
 	 */
 	private static void sendToEach( final List<Device> lights, final java.util.function.Function<Device, Map<String, Object>> attributes ) {
+		final java.util.Set<String> unreachableHubs = new java.util.HashSet<>();
 		int failed = 0;
 		String lastError = null;
 
 		for( final Device light : lights ) {
+			final String hub = _deviceHub.get( light.id() );
+
+			if( hub != null && unreachableHubs.contains( hub ) ) {
+				failed++;
+				continue;
+			}
+
 			try {
 				setAttributes( light.id(), attributes.apply( light ) );
 			}
@@ -349,6 +378,10 @@ public class Hub {
 				logger.warn( "Update of {} failed: {}", light.name(), e.toString() );
 				failed++;
 				lastError = e.getMessage();
+
+				if( hub != null && e.getCause() instanceof IOException ) {
+					unreachableHubs.add( hub );
+				}
 			}
 		}
 

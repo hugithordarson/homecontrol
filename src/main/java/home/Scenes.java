@@ -66,14 +66,35 @@ public class Scenes {
 			throw new IllegalArgumentException( "No scene with slug " + slug );
 		}
 
-		final List<Device> lights = Hub.lights();
+		return recapture( scene, scene.name() );
+	}
+
+	/**
+	 * Rewrites a scene from the lights as they are now, under the given name (the slug stays).
+	 * An entry for a light nobody reported is kept while its hub couldn't be asked, and
+	 * dropped once its hub answered without it (the light was removed).
+	 */
+	private static Scene recapture( final Scene scene, final String name ) {
+		final Hub.Fetch fetch = Hub.fetch();
+		final List<Device> lights = fetch.lights();
 
 		if( lights.isEmpty() ) {
-			throw new IllegalStateException( "Couldn't read any lights right now (%s), so \"%s\" was left as it was".formatted( String.join( "; ", Hub.fetchErrors() ), scene.name() ) );
+			throw new IllegalStateException( "Couldn't read any lights right now (%s), so \"%s\" was left as it was".formatted( String.join( "; ", fetch.errors() ), scene.name() ) );
 		}
 
 		final Map<String, Scene.LightState> states = new LinkedHashMap<>( scene.states() != null ? scene.states() : Map.of() );
 		final List<String> hubs = new ArrayList<>( scene.hubs() != null ? scene.hubs() : List.of() );
+
+		states.keySet().removeIf( id -> {
+			if( fetch.deviceIds().contains( id ) ) {
+				return false;
+			}
+
+			// Which hub the light was on is known if we've seen it since the app started; if
+			// not, it's gone for sure only when every hub answered
+			final String owner = Hub.hubAddressForDevice( id );
+			return owner != null ? fetch.answeredHubs().contains( owner ) : fetch.errors().isEmpty();
+		} );
 
 		for( final Device light : lights ) {
 			final String hubAddress = Hub.hubAddressForDevice( light.id() );
@@ -85,7 +106,7 @@ public class Scenes {
 			states.put( light.id(), currentState( light ) );
 		}
 
-		final Scene updated = new Scene( scene.name(), scene.slug(), hubs, states );
+		final Scene updated = new Scene( name, scene.slug(), hubs, states );
 		final List<Scene> scenes = all();
 		scenes.set( scenes.indexOf( scene ), updated );
 		save();
@@ -93,10 +114,17 @@ public class Scenes {
 	}
 
 	/**
-	 * Snapshots the current state of every light into a new scene.
-	 * An existing scene with the same slug is replaced.
+	 * Snapshots the current state of every light into a new scene. Capturing under the name
+	 * of an existing scene updates that one, as its Update button would (keeping lights
+	 * that can't be seen right now).
 	 */
 	public static synchronized Scene captureCurrent( final String name ) {
+		final Scene existing = bySlug( slugify( name ) );
+
+		if( existing != null ) {
+			return recapture( existing, name );
+		}
+
 		final Map<String, Scene.LightState> states = new LinkedHashMap<>();
 		final List<String> hubs = new ArrayList<>();
 		final List<Device> lights = Hub.lights();
@@ -117,7 +145,7 @@ public class Scenes {
 		final Scene scene = new Scene( name, slugify( name ), hubs, states );
 
 		final List<Scene> scenes = all();
-		scenes.removeIf( existing -> existing.slug().equals( scene.slug() ) );
+		scenes.removeIf( other -> other.slug().equals( scene.slug() ) );
 		scenes.add( scene );
 		save();
 
@@ -423,7 +451,15 @@ public class Scenes {
 		}
 	}
 
-	private static void applyToLight( final String deviceId, final Device device, final Scene.LightState state, final int transitionMs, final java.util.concurrent.atomic.AtomicBoolean cancelled, final java.util.concurrent.atomic.AtomicInteger unreachable, final java.util.concurrent.atomic.AtomicInteger failed ) {
+	private static void applyToLight( final String deviceId, final Device device, final Scene.LightState requested, final int transitionMs, final java.util.concurrent.atomic.AtomicBoolean cancelled, final java.util.concurrent.atomic.AtomicInteger unreachable, final java.util.concurrent.atomic.AtomicInteger failed ) {
+
+		// A scene entry without a level, for a dimmable bulb that's off and owed a brightness
+		// (an effect or fade-to-off left it at minimum): that owed brightness is the level to
+		// arrive at, so a fade-in doesn't stay at minimum and the debt doesn't outlive it
+		final Integer owed = Hub.pendingLevelRestore( deviceId );
+		final Scene.LightState state = requested.lightLevel() == null && owed != null && !Boolean.FALSE.equals( requested.isOn() ) && device != null && device.dimmable() && !device.on()
+				? new Scene.LightState( requested.isOn(), owed, requested.colorTemperature(), requested.colorHue(), requested.colorSaturation() )
+				: requested;
 
 		final boolean fading = transitionMs > 0;
 		final boolean stepped = transitionMs > SINGLE_COMMAND_MAX_MS && device != null && device.attributes() != null;
@@ -476,21 +512,18 @@ public class Scenes {
 			if( !currentlyOn ) {
 				final boolean dimmable = device != null && device.dimmable();
 
-				if( dimmable && ( fading || state.lightLevel() != null ) ) {
+				if( dimmable && state.lightLevel() != null ) {
 					// We set the level ourselves right after, so don't repay a brightness an
 					// effect or a fade-to-off left owed: that flashed the bulb at the old
-					// level first. If the scene sets a level, that level settles the debt.
+					// level first. The debt is settled once the scene's level has been sent.
 					Hub.wake( deviceId );
-
-					if( state.lightLevel() != null ) {
-						Hub.discardPendingLevelRestore( deviceId );
-					}
 				}
 				else {
 					Hub.setAttributesQuietly( deviceId, Map.of( "isOn", true ), null );
 				}
 
-				if( fading && dimmable ) {
+				// Without a level to fade up to, there's no point starting from darkness
+				if( fading && dimmable && state.lightLevel() != null ) {
 					// Wake at minimum so the fade-in starts from darkness, not the remembered level
 					Thread.sleep( PATCH_SPACING_MS );
 					Hub.setAttributesQuietly( deviceId, Map.of( "lightLevel", 1 ), 0 );
@@ -500,12 +533,18 @@ public class Scenes {
 
 			if( stepped ) {
 				steppedFade( deviceId, from, state, transitionMs, cancelled );
+
+				if( state.lightLevel() != null && !cancelled.get() ) {
+					Hub.discardPendingLevelRestore( deviceId );
+				}
+
 				return;
 			}
 
 			if( state.lightLevel() != null ) {
 				Thread.sleep( PATCH_SPACING_MS );
 				Hub.setAttributesQuietly( deviceId, Map.of( "lightLevel", state.lightLevel() ), transition );
+				Hub.discardPendingLevelRestore( deviceId );
 			}
 
 			if( state.colorTemperature() != null ) {
