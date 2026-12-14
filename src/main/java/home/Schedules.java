@@ -46,25 +46,32 @@ public class Schedules {
 
 	private static List<Schedule> _schedules;
 
+	/** Schedules whose broken trigger has been logged, so the scheduler says so once rather than every tick */
+	private static final java.util.Set<String> _brokenWarned = ConcurrentHashMap.newKeySet();
+
 	/** Per schedule, the date it last fired — so each fires once per day */
 	private static final Map<String, LocalDate> _firedOn = new ConcurrentHashMap<>();
 
-	public static List<Schedule> all() {
+	public static synchronized List<Schedule> all() {
 		if( _schedules == null ) {
-			_schedules = new ArrayList<>();
+			// Only adopted once the file has been read: a failed read must keep failing,
+			// not leave an empty list that the next save writes over the real schedules
+			final List<Schedule> schedules = new java.util.concurrent.CopyOnWriteArrayList<>();
 
 			if( Files.exists( file() ) ) {
 				try {
 					final List<Schedule> loaded = gson.fromJson( Files.readString( file() ), new TypeToken<List<Schedule>>() {}.getType() );
 
 					if( loaded != null ) {
-						_schedules.addAll( loaded );
+						schedules.addAll( loaded );
 					}
 				}
 				catch( final IOException e ) {
 					throw new UncheckedIOException( "Could not read " + file(), e );
 				}
 			}
+
+			_schedules = schedules;
 		}
 
 		return _schedules;
@@ -74,21 +81,46 @@ public class Schedules {
 		return all().stream().filter( s -> s.id().equals( id ) ).findFirst().orElse( null );
 	}
 
-	public static void add( final Schedule schedule ) {
+	public static synchronized void add( final Schedule schedule ) {
 		all().add( schedule );
 		save();
 	}
 
-	public static void delete( final String id ) {
+	public static synchronized void delete( final String id ) {
 		all().removeIf( s -> s.id().equals( id ) );
 		save();
 	}
 
-	public static void setEnabled( final String id, final boolean enabled ) {
+	public static synchronized void setEnabled( final String id, final boolean enabled ) {
 		final Schedule s = byId( id );
 
 		if( s != null ) {
 			all().set( all().indexOf( s ), new Schedule( s.id(), s.name(), s.trigger(), s.days(), s.sceneSlug(), s.durationMinutes(), s.rooms(), enabled ) );
+			save();
+		}
+	}
+
+	/**
+	 * @return The schedules that use a scene
+	 */
+	public static List<Schedule> usingScene( final String sceneSlug ) {
+		return all().stream().filter( s -> sceneSlug.equals( s.sceneSlug() ) ).toList();
+	}
+
+	/**
+	 * Points the schedules that use a scene at its new slug, after a rename
+	 */
+	static synchronized void sceneRenamed( final String oldSlug, final String newSlug ) {
+		boolean changed = false;
+
+		for( final Schedule s : List.copyOf( all() ) ) {
+			if( oldSlug.equals( s.sceneSlug() ) ) {
+				all().set( all().indexOf( s ), new Schedule( s.id(), s.name(), s.trigger(), s.days(), newSlug, s.durationMinutes(), s.rooms(), s.enabled() ) );
+				changed = true;
+			}
+		}
+
+		if( changed ) {
 			save();
 		}
 	}
@@ -112,6 +144,10 @@ public class Schedules {
 	 * Parses a trigger and resolves it for a date. Throws IllegalArgumentException for garbage.
 	 */
 	public static Optional<LocalTime> resolveTrigger( final String trigger, final LocalDate date ) {
+		if( trigger == null || trigger.isBlank() ) {
+			throw new IllegalArgumentException( "When should it run? Give a time like 17:30, or sunrise/sunset" );
+		}
+
 		final String t = trigger.trim().toLowerCase();
 		final java.util.regex.Matcher sun = java.util.regex.Pattern.compile( "^(sunrise|sunset)\\s*(?:([+-])\\s*(\\d{1,3}))?$" ).matcher( t );
 
@@ -123,7 +159,14 @@ public class Schedules {
 
 		if( t.matches( "^\\d{1,2}:\\d{2}$" ) ) {
 			final String[] parts = t.split( ":" );
-			return Optional.of( LocalTime.of( Integer.parseInt( parts[0] ), Integer.parseInt( parts[1] ) ) );
+			final int hour = Integer.parseInt( parts[0] );
+			final int minute = Integer.parseInt( parts[1] );
+
+			if( hour > 23 || minute > 59 ) {
+				throw new IllegalArgumentException( "%s isn't a time of day (00:00 to 23:59)".formatted( trigger.trim() ) );
+			}
+
+			return Optional.of( LocalTime.of( hour, minute ) );
 		}
 
 		throw new IllegalArgumentException( "Trigger must be a time like 17:30, or sunrise/sunset with an optional offset like sunset+30" );
@@ -133,15 +176,22 @@ public class Schedules {
 	 * Describes when a schedule fires today, for the list: "17:30" or "sunset+30 (today 19:52)"
 	 */
 	public static String describeTrigger( final Schedule schedule ) {
-		final String t = schedule.trigger().trim();
+		final String t = schedule.trigger() != null ? schedule.trigger().trim() : "";
 
-		if( t.matches( "^\\d{1,2}:\\d{2}$" ) ) {
-			return t;
+		try {
+			if( t.matches( "^\\d{1,2}:\\d{2}$" ) ) {
+				fireTime( schedule, LocalDate.now() ); // Validates
+				return t;
+			}
+
+			return fireTime( schedule, LocalDate.now() )
+					.map( time -> "%s (today %02d:%02d)".formatted( t, time.getHour(), time.getMinute() ) )
+					.orElse( t + " (no such event today)" );
 		}
-
-		return fireTime( schedule, LocalDate.now() )
-				.map( time -> "%s (today %02d:%02d)".formatted( t, time.getHour(), time.getMinute() ) )
-				.orElse( t + " (no such event today)" );
+		catch( final RuntimeException e ) {
+			// A broken entry (hand-edited file, older format) still gets listed, so it can be deleted
+			return "\"%s\" (not a valid time, never runs)".formatted( t );
+		}
 	}
 
 	// ---- The scheduler ----
@@ -162,13 +212,17 @@ public class Schedules {
 			while( true ) {
 				try {
 					tick();
+				}
+				catch( final Exception e ) {
+					logger.warn( "Scheduler tick failed: {}", e.toString() );
+				}
+
+				// Outside the try: a tick that keeps failing must not spin
+				try {
 					Thread.sleep( 20_000 );
 				}
 				catch( final InterruptedException e ) {
 					return;
-				}
-				catch( final Exception e ) {
-					logger.warn( "Scheduler tick failed: {}", e.toString() );
 				}
 			}
 		} );
@@ -188,7 +242,19 @@ public class Schedules {
 				continue;
 			}
 
-			final Optional<LocalTime> at = fireTime( schedule, today );
+			// One broken schedule mustn't keep the others from running
+			final Optional<LocalTime> at;
+
+			try {
+				at = fireTime( schedule, today );
+			}
+			catch( final RuntimeException e ) {
+				if( _brokenWarned.add( schedule.id() ) ) {
+					logger.warn( "Schedule '{}' has a trigger that doesn't resolve ({}), skipping it", schedule.name(), e.toString() );
+				}
+
+				continue;
+			}
 
 			if( at.isEmpty() ) {
 				continue;
@@ -198,12 +264,23 @@ public class Schedules {
 
 			if( !now.isBefore( fire ) && now.isBefore( fire.plus( FIRE_WINDOW ) ) ) {
 				_firedOn.put( schedule.id(), today );
-				Thread.ofVirtual().name( "schedule-" + schedule.id() ).start( () -> run( schedule ) );
+				Thread.ofVirtual().name( "schedule-" + schedule.id() ).start( () -> {
+					try {
+						final String note = run( schedule );
+
+						if( note != null ) {
+							logger.warn( "Schedule '{}': {}", schedule.name(), note );
+						}
+					}
+					catch( final Exception e ) {
+						logger.warn( "Schedule '{}' failed: {}", schedule.name(), e.toString() );
+					}
+				} );
 			}
 		}
 	}
 
-	private static void save() {
+	private static synchronized void save() {
 		try {
 			Files.createDirectories( Hub.configDirectory() );
 			Files.writeString( file(), gson.toJson( _schedules ) );

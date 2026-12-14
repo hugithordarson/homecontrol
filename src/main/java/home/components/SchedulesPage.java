@@ -131,7 +131,7 @@ public class SchedulesPage extends HomeComponent {
 			}
 
 			Schedules.resolveTrigger( trigger, LocalDate.now() );
-			final int minutes = Integer.parseInt( durationMinutes.trim() );
+			final int minutes = durationMinutes == null || durationMinutes.isBlank() ? 0 : Integer.parseInt( durationMinutes.trim() );
 
 			final List<String> days = new ArrayList<>();
 			selectedDays.stream().sorted().forEach( d -> days.add( d.name().substring( 0, 3 ) ) );
