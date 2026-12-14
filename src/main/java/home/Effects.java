@@ -211,13 +211,14 @@ public class Effects {
 				// app-side turn-on, and startUpCurrentLevel (writable while off, unlike
 				// lightLevel) stages it for wall-switch power cycles.
 				for( final Device light : woken ) {
-					// A bulb an earlier storm left off already reports level 1, and the
-					// brightness it really had is the one still owed from then
+					// A bulb an earlier storm left off reports level 1, and the brightness it
+					// really had is the one still owed from then. Any other reported level is
+					// newer than that debt (set with a remote since), so it wins.
 					final Integer owed = Hub.pendingLevelRestore( light.id() );
 					final Integer reported = light.attributes() != null ? light.attributes().lightLevel() : null;
+					final Integer level = ( reported == null || reported == 1 ) && owed != null ? owed : reported;
 
-					if( light.dimmable() && ( owed != null || reported != null ) ) {
-						final int level = owed != null ? owed : reported;
+					if( light.dimmable() && level != null ) {
 						Hub.registerPendingLevelRestore( light.id(), level );
 
 						try {
@@ -331,6 +332,10 @@ public class Effects {
 		if( colors.size() < 2 ) {
 			return false;
 		}
+
+		// Starting a carousel is a person taking the bulbs over: it ends a fade running on them
+		// (its own glides are quiet, so without this the two would fight for the rest of the fade)
+		colors.forEach( color -> Scenes.cancelFade( color.deviceId() ) );
 
 		final ColorCycler cycler = new ColorCycler( roomId, colors );
 		_cyclers.put( roomId, cycler );

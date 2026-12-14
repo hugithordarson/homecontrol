@@ -99,8 +99,13 @@ public class Scenes {
 	public static synchronized Scene captureCurrent( final String name ) {
 		final Map<String, Scene.LightState> states = new LinkedHashMap<>();
 		final List<String> hubs = new ArrayList<>();
+		final List<Device> lights = Hub.lights();
 
-		for( final Device light : Hub.lights() ) {
+		if( lights.isEmpty() ) {
+			throw new IllegalStateException( "Couldn't read any lights right now (%s), so no scene was saved".formatted( String.join( "; ", Hub.fetchErrors() ) ) );
+		}
+
+		for( final Device light : lights ) {
 			final String hubAddress = Hub.hubAddressForDevice( light.id() );
 
 			if( hubAddress != null && !hubs.contains( hubAddress ) ) {
@@ -216,6 +221,7 @@ public class Scenes {
 
 		final Device device = Hub.lightsSnapshot( 3000 ).stream().filter( d -> d.id().equals( deviceId ) ).findFirst().orElse( null );
 		cancelFade( deviceId );
+		Effects.stopCyclingLight( deviceId );
 		applyToLight( deviceId, device, state, 0, new java.util.concurrent.atomic.AtomicInteger(), new java.util.concurrent.atomic.AtomicInteger() );
 	}
 

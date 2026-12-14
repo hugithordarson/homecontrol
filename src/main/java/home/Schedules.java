@@ -63,7 +63,8 @@ public class Schedules {
 					final List<Schedule> loaded = gson.fromJson( Files.readString( file() ), new TypeToken<List<Schedule>>() {}.getType() );
 
 					if( loaded != null ) {
-						schedules.addAll( loaded );
+						// A stray trailing comma in a hand-edited file reads as a null entry
+						loaded.stream().filter( java.util.Objects::nonNull ).forEach( schedules::add );
 					}
 				}
 				catch( final IOException e ) {
@@ -234,49 +235,51 @@ public class Schedules {
 		final String weekday = today.getDayOfWeek().name().substring( 0, 3 );
 
 		for( final Schedule schedule : List.copyOf( all() ) ) {
-			if( !schedule.enabled() || ( schedule.days() != null && !schedule.days().isEmpty() && !schedule.days().contains( weekday ) ) ) {
-				continue;
-			}
-
-			if( today.equals( _firedOn.get( schedule.id() ) ) ) {
-				continue;
-			}
-
-			// One broken schedule mustn't keep the others from running
-			final Optional<LocalTime> at;
-
+			// One broken entry (hand-edited file, older format) mustn't keep the others from running
 			try {
-				at = fireTime( schedule, today );
+				tick( schedule, now, today, weekday );
 			}
 			catch( final RuntimeException e ) {
-				if( _brokenWarned.add( schedule.id() ) ) {
-					logger.warn( "Schedule '{}' has a trigger that doesn't resolve ({}), skipping it", schedule.name(), e.toString() );
+				final String key = schedule == null ? "null" : String.valueOf( schedule.id() );
+
+				if( _brokenWarned.add( key ) ) {
+					logger.warn( "Skipping schedule '{}', it doesn't resolve: {}", schedule == null ? null : schedule.name(), e.toString() );
 				}
-
-				continue;
 			}
+		}
+	}
 
-			if( at.isEmpty() ) {
-				continue;
-			}
+	private static void tick( final Schedule schedule, final LocalDateTime now, final LocalDate today, final String weekday ) {
+		if( !schedule.enabled() || ( schedule.days() != null && !schedule.days().isEmpty() && !schedule.days().contains( weekday ) ) ) {
+			return;
+		}
 
-			final LocalDateTime fire = today.atTime( at.get() );
+		if( today.equals( _firedOn.get( schedule.id() ) ) ) {
+			return;
+		}
 
-			if( !now.isBefore( fire ) && now.isBefore( fire.plus( FIRE_WINDOW ) ) ) {
-				_firedOn.put( schedule.id(), today );
-				Thread.ofVirtual().name( "schedule-" + schedule.id() ).start( () -> {
-					try {
-						final String note = run( schedule );
+		final Optional<LocalTime> at = fireTime( schedule, today );
 
-						if( note != null ) {
-							logger.warn( "Schedule '{}': {}", schedule.name(), note );
-						}
+		if( at.isEmpty() ) {
+			return;
+		}
+
+		final LocalDateTime fire = today.atTime( at.get() );
+
+		if( !now.isBefore( fire ) && now.isBefore( fire.plus( FIRE_WINDOW ) ) ) {
+			_firedOn.put( schedule.id(), today );
+			Thread.ofVirtual().name( "schedule-" + schedule.id() ).start( () -> {
+				try {
+					final String note = run( schedule );
+
+					if( note != null ) {
+						logger.warn( "Schedule '{}': {}", schedule.name(), note );
 					}
-					catch( final Exception e ) {
-						logger.warn( "Schedule '{}' failed: {}", schedule.name(), e.toString() );
-					}
-				} );
-			}
+				}
+				catch( final Exception e ) {
+					logger.warn( "Schedule '{}' failed: {}", schedule.name(), e.toString() );
+				}
+			} );
 		}
 	}
 
