@@ -54,6 +54,45 @@ public class Scenes {
 	}
 
 	/**
+	 * Re-captures a scene from the current state of the lights, the way to "edit" a scene:
+	 * arrange the lights, then update. Lights the app can't see right now (their hub is out
+	 * of reach, as the other location's hub usually is) keep their entries; a scene is only
+	 * rewritten from lights that were actually read.
+	 */
+	public static synchronized Scene updateFromCurrent( final String slug ) {
+		final Scene scene = bySlug( slug );
+
+		if( scene == null ) {
+			throw new IllegalArgumentException( "No scene with slug " + slug );
+		}
+
+		final List<Device> lights = Hub.lights();
+
+		if( lights.isEmpty() ) {
+			throw new IllegalStateException( "Couldn't read any lights right now (%s), so \"%s\" was left as it was".formatted( String.join( "; ", Hub.fetchErrors() ), scene.name() ) );
+		}
+
+		final Map<String, Scene.LightState> states = new LinkedHashMap<>( scene.states() != null ? scene.states() : Map.of() );
+		final List<String> hubs = new ArrayList<>( scene.hubs() != null ? scene.hubs() : List.of() );
+
+		for( final Device light : lights ) {
+			final String hubAddress = Hub.hubAddressForDevice( light.id() );
+
+			if( hubAddress != null && !hubs.contains( hubAddress ) ) {
+				hubs.add( hubAddress );
+			}
+
+			states.put( light.id(), currentState( light ) );
+		}
+
+		final Scene updated = new Scene( scene.name(), scene.slug(), hubs, states );
+		final List<Scene> scenes = all();
+		scenes.set( scenes.indexOf( scene ), updated );
+		save();
+		return updated;
+	}
+
+	/**
 	 * Snapshots the current state of every light into a new scene.
 	 * An existing scene with the same slug is replaced.
 	 */
@@ -201,9 +240,25 @@ public class Scenes {
 		final List<Scene> scenes = all();
 		scenes.set( scenes.indexOf( scene ), new Scene( newName.trim(), newSlug, scene.hubs(), scene.states() ) );
 		save();
+
+		// Schedules refer to scenes by slug
+		if( !newSlug.equals( slug ) ) {
+			Schedules.sceneRenamed( slug, newSlug );
+		}
 	}
 
+	/**
+	 * Deletes a scene. Refuses while a schedule uses it, since that schedule would then do nothing.
+	 */
 	public static synchronized void delete( final String slug ) {
+		final List<Schedules.Schedule> using = Schedules.usingScene( slug );
+
+		if( !using.isEmpty() ) {
+			throw new IllegalArgumentException( "Scheduled in %s; delete or change %s first".formatted(
+					String.join( ", ", using.stream().map( s -> "\"" + s.name() + "\"" ).toList() ),
+					using.size() == 1 ? "that schedule" : "those schedules" ) );
+		}
+
 		all().removeIf( scene -> scene.slug().equals( slug ) );
 		save();
 	}

@@ -229,7 +229,7 @@ public class ScenesPage extends HomeComponent {
 	 */
 	public NGActionResults updateCurrentScene() {
 		try {
-			Scenes.captureCurrent( currentScene.name() );
+			Scenes.updateFromCurrent( currentScene.slug() );
 			flashError( "\"%s\" updated from the current state of the lights".formatted( currentScene.name() ) );
 		}
 		catch( final Exception e ) {
@@ -245,7 +245,13 @@ public class ScenesPage extends HomeComponent {
 	}
 
 	public NGActionResults deleteCurrentScene() {
-		Scenes.delete( currentScene.slug() );
+		try {
+			Scenes.delete( currentScene.slug() );
+		}
+		catch( final IllegalArgumentException e ) {
+			flashError( "\"%s\" wasn't deleted: %s".formatted( currentScene.name(), e.getMessage() ) );
+		}
+
 		return redirectTo( "/scenes" );
 	}
 }
