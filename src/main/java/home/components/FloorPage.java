@@ -23,7 +23,11 @@ public class FloorPage extends HomeComponent {
 
 	private static final Gson gson = new Gson();
 
-	public record Region( String id, String name, String hubRoom, List<List<Double>> polygon, List<Double> label, Integer labelSize ) {}
+	/**
+	 * @param hubRoom the hub room's name, as a readable label and the fallback match
+	 * @param hubRoomId the hub room's id, matched first, so renaming the room doesn't unmap the region (a re-paired hub hands out new ids, when the name still matches)
+	 */
+	public record Region( String id, String name, String hubRoom, String hubRoomId, List<List<Double>> polygon, List<Double> label, Integer labelSize ) {}
 
 	record FloorPlan( List<Region> regions ) {}
 
@@ -32,6 +36,7 @@ public class FloorPage extends HomeComponent {
 
 	private FloorPlan _plan;
 	private Map<String, Hub.RoomGroup> _groupsByName;
+	private Map<String, Hub.RoomGroup> _groupsById;
 
 	public FloorPage( NGContext context ) {
 		super( context );
@@ -49,10 +54,12 @@ public class FloorPage extends HomeComponent {
 	private Map<String, Hub.RoomGroup> groupsByName() {
 		if( _groupsByName == null ) {
 			_groupsByName = new HashMap<>();
+			_groupsById = new HashMap<>();
 
 			if( Hub.configured() ) {
 				for( final Hub.RoomGroup group : Hub.roomGroups() ) {
 					_groupsByName.put( group.name(), group );
+					_groupsById.put( group.id(), group );
 				}
 			}
 		}
@@ -61,7 +68,14 @@ public class FloorPage extends HomeComponent {
 	}
 
 	private Hub.RoomGroup currentGroup() {
-		return currentRegion.hubRoom() != null ? groupsByName().get( currentRegion.hubRoom() ) : null;
+		final Map<String, Hub.RoomGroup> byName = groupsByName();
+		final Hub.RoomGroup byId = currentRegion.hubRoomId() != null ? _groupsById.get( currentRegion.hubRoomId() ) : null;
+
+		if( byId != null ) {
+			return byId;
+		}
+
+		return currentRegion.hubRoom() != null ? byName.get( currentRegion.hubRoom() ) : null;
 	}
 
 	public String currentPoints() {
