@@ -349,7 +349,7 @@ public class Effects {
 
 	/**
 	 * Stops any carousel running on this light, leaving the bulbs as they are (no settling
-	 * back on the original colors) — for a scene or schedule taking over the light
+	 * back on the original colors) — for a scene, schedule or person taking over the light
 	 */
 	public static void stopCyclingLight( final String deviceId ) {
 		_cyclers.forEach( ( roomId, cycler ) -> {

@@ -308,12 +308,16 @@ public class Hub {
 	 * light, so a person always wins over the schedule.
 	 */
 	public static void setAttributes( final String deviceId, final Map<String, Object> attributes ) {
-		Scenes.cancelFade( deviceId );
-		setAttributesQuietly( deviceId, attributes, null );
+		setAttributes( deviceId, attributes, null );
 	}
 
+	/**
+	 * Likewise a color carousel on the light stops, leaving the bulbs as they are rather
+	 * than settling them back on their old colors over the change the person just made.
+	 */
 	public static void setAttributes( final String deviceId, final Map<String, Object> attributes, final Integer transitionTimeMs ) {
 		Scenes.cancelFade( deviceId );
+		Effects.stopCyclingLight( deviceId );
 		setAttributesQuietly( deviceId, attributes, transitionTimeMs );
 	}
 
