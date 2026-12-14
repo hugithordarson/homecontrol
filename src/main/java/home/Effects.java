@@ -140,7 +140,9 @@ public class Effects {
 					if( !light.on() ) {
 						executor.submit( () -> {
 							try {
-								Hub.setAttributes( light.id(), Map.of( "isOn", true ) );
+								// Not a plain turn-on: that would repay a brightness owed from an
+								// earlier storm, flashing the bulb at it before the snap to minimum
+								Hub.wake( light.id() );
 
 								if( light.dimmable() ) {
 									Hub.setAttributes( light.id(), Map.of( "lightLevel", 1 ), 0 );
@@ -209,8 +211,13 @@ public class Effects {
 				// app-side turn-on, and startUpCurrentLevel (writable while off, unlike
 				// lightLevel) stages it for wall-switch power cycles.
 				for( final Device light : woken ) {
-					if( light.dimmable() && light.attributes() != null && light.attributes().lightLevel() != null ) {
-						final int level = light.attributes().lightLevel();
+					// A bulb an earlier storm left off already reports level 1, and the
+					// brightness it really had is the one still owed from then
+					final Integer owed = Hub.pendingLevelRestore( light.id() );
+					final Integer reported = light.attributes() != null ? light.attributes().lightLevel() : null;
+
+					if( light.dimmable() && ( owed != null || reported != null ) ) {
+						final int level = owed != null ? owed : reported;
 						Hub.registerPendingLevelRestore( light.id(), level );
 
 						try {
@@ -299,7 +306,7 @@ public class Effects {
 		final ColorCycler existing = _cyclers.remove( roomId );
 
 		if( existing != null ) {
-			existing.stop();
+			existing.stop( true );
 			return false;
 		}
 
@@ -335,6 +342,18 @@ public class Effects {
 		return _cyclers.containsKey( roomId );
 	}
 
+	/**
+	 * Stops any carousel running on this light, leaving the bulbs as they are (no settling
+	 * back on the original colors) — for a scene or schedule taking over the light
+	 */
+	public static void stopCyclingLight( final String deviceId ) {
+		_cyclers.forEach( ( roomId, cycler ) -> {
+			if( cycler.includes( deviceId ) && _cyclers.remove( roomId, cycler ) ) {
+				cycler.stop( false );
+			}
+		} );
+	}
+
 	static class ColorCycler {
 
 		/** A step every this many ms... */
@@ -352,6 +371,7 @@ public class Effects {
 		private final String _roomId;
 		private final List<BulbColor> _colors;
 		private volatile boolean _stopped;
+		private volatile boolean _settle;
 		private Thread _thread;
 
 		ColorCycler( final String roomId, final List<BulbColor> colors ) {
@@ -363,7 +383,15 @@ public class Effects {
 			_thread = Thread.ofVirtual().name( "color-cycle-" + _roomId ).start( this::run );
 		}
 
-		void stop() {
+		boolean includes( final String deviceId ) {
+			return _colors.stream().anyMatch( color -> color.deviceId().equals( deviceId ) );
+		}
+
+		/**
+		 * @param settle put each bulb back on its own original color (false when something else is taking the bulbs over)
+		 */
+		void stop( final boolean settle ) {
+			_settle = settle;
 			_stopped = true;
 
 			if( _thread != null ) {
@@ -377,13 +405,15 @@ public class Effects {
 			while( !_stopped ) {
 				step++;
 
-				for( int i = 0; i < _colors.size(); i++ ) {
+				for( int i = 0; i < _colors.size() && !_stopped; i++ ) {
 					final BulbColor target = _colors.get( ( i + step ) % _colors.size() );
 
 					try {
 						// Hue and saturation must travel together — the hub rejects a
-						// patch containing only one of them (400, "allowed types")
-						Hub.setAttributes( _colors.get( i ).deviceId(),
+						// patch containing only one of them (400, "allowed types").
+						// Quietly: the carousel's own glides aren't a person touching the
+						// light, so they mustn't cancel a scheduled fade.
+						Hub.setAttributesQuietly( _colors.get( i ).deviceId(),
 								Map.of( "colorHue", target.hue(), "colorSaturation", target.saturation() ), TRANSITION_MS );
 					}
 					catch( final Exception e ) {
@@ -395,15 +425,23 @@ public class Effects {
 					Thread.sleep( INTERVAL_MS );
 				}
 				catch( final InterruptedException e ) {
-					Thread.currentThread().interrupt();
 					break;
 				}
 			}
 
+			if( !_settle ) {
+				return;
+			}
+
+			// stop() interrupted us, and the interrupt can also have landed mid-send, where
+			// the hub client re-sets the flag: clear it, or every settle command fails on
+			// the spot ("Interrupted while waiting to talk to the hub")
+			Thread.interrupted();
+
 			// Settle each bulb back on its own original color
 			for( final BulbColor color : _colors ) {
 				try {
-					Hub.setAttributes( color.deviceId(), Map.of( "colorHue", color.hue(), "colorSaturation", color.saturation() ), 1000 );
+					Hub.setAttributesQuietly( color.deviceId(), Map.of( "colorHue", color.hue(), "colorSaturation", color.saturation() ), 1000 );
 				}
 				catch( final Exception e ) {
 					// Best effort

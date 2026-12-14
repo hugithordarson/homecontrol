@@ -264,6 +264,7 @@ public class Scenes {
 
 				included++;
 				cancelFade( entry.getKey() );
+				Effects.stopCyclingLight( entry.getKey() );
 				executor.submit( () -> applyToLight( entry.getKey(), device, entry.getValue(), transitionMs, unreachable, failed ) );
 			}
 		}
