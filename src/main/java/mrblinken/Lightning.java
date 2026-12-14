@@ -137,10 +137,12 @@ public class Lightning {
 	 * Runs on the scheduler thread only, so strikes never overlap
 	 */
 	private void strike() {
+		RGBW before = null;
+
 		try {
 			ensureInstantTransitions();
 
-			final RGBW before = _shelly.status();
+			before = _shelly.status();
 			final int flashes = random( 2, 6 );
 
 			logger.info( "⚡ Strike with {} flashes", flashes );
@@ -158,11 +160,22 @@ public class Lightning {
 				_shelly.off();
 				sleep( random( 30, 250 ) );
 			}
-
-			_shelly.set( before );
 		}
 		catch( RuntimeException e ) {
 			logger.warn( "Strike failed: {}", e.getMessage() );
+		}
+		finally {
+			// Also after a failed flash, or the strip stays off (or on a flash) and the next
+			// strike records that as the state to restore
+			if( before != null ) {
+				try {
+					_shelly.set( before );
+				}
+				catch( RuntimeException e ) {
+					// Caught here, or it escapes the scheduled task and no further strike is scheduled
+					logger.warn( "Restoring the strip after a strike failed: {}", e.getMessage() );
+				}
+			}
 		}
 	}
 
