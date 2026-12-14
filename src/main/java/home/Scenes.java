@@ -374,7 +374,16 @@ public class Scenes {
 					// Fade down to minimum over the duration, then switch off invisibly —
 					// and remember the brightness owed for the next turn-on
 					if( stepped ) {
-						steppedFade( deviceId, device, new Scene.LightState( true, 1, null, null, null ), transitionMs, cancelled );
+						try {
+							steppedFade( deviceId, device, new Scene.LightState( true, 1, null, null, null ), transitionMs, cancelled );
+						}
+						catch( final InterruptedException e ) {
+							throw e;
+						}
+						catch( final Exception e ) {
+							// The last step to minimum didn't land; switching off still finishes the job
+							logger.info( "Fade of {} to minimum ended short ({}), switching it off anyway", deviceId, e.toString() );
+						}
 					}
 					else {
 						Hub.setAttributesQuietly( deviceId, Map.of( "lightLevel", 1 ), transitionMs );
@@ -403,9 +412,23 @@ public class Scenes {
 			Device from = device;
 
 			if( !currentlyOn ) {
-				Hub.setAttributesQuietly( deviceId, Map.of( "isOn", true ), null );
+				final boolean dimmable = device != null && device.dimmable();
 
-				if( fading && device != null && device.dimmable() ) {
+				if( dimmable && ( fading || state.lightLevel() != null ) ) {
+					// We set the level ourselves right after, so don't repay a brightness an
+					// effect or a fade-to-off left owed: that flashed the bulb at the old
+					// level first. If the scene sets a level, that level settles the debt.
+					Hub.wake( deviceId );
+
+					if( state.lightLevel() != null ) {
+						Hub.discardPendingLevelRestore( deviceId );
+					}
+				}
+				else {
+					Hub.setAttributesQuietly( deviceId, Map.of( "isOn", true ), null );
+				}
+
+				if( fading && dimmable ) {
 					// Wake at minimum so the fade-in starts from darkness, not the remembered level
 					Thread.sleep( PATCH_SPACING_MS );
 					Hub.setAttributesQuietly( deviceId, Map.of( "lightLevel", 1 ), 0 );
@@ -448,7 +471,7 @@ public class Scenes {
 	 * wall-clock schedule, each step a short transition the bulb finishes before the
 	 * next arrives (no snap-completed transitions, no blinks).
 	 */
-	private static void steppedFade( final String deviceId, final Device from, final Scene.LightState to, final int durationMs, final java.util.concurrent.atomic.AtomicBoolean cancelled ) throws InterruptedException {
+	private static void steppedFade( final String deviceId, final Device from, final Scene.LightState to, final int durationMs, final java.util.concurrent.atomic.AtomicBoolean cancelled ) throws Exception {
 		final Device.Attributes a = from.attributes();
 		final long start = System.currentTimeMillis();
 
@@ -514,27 +537,50 @@ public class Scenes {
 				return;
 			}
 
-			if( fadeInColorSpace && hs1 != null ) {
+			// A step the hub drops is caught up by the next one; only a failed last step
+			// leaves the bulb short of the target, and the caller hears about that one
+			Exception failure = null;
 
-				if( last && !colorTarget && from.supportsColorTemperature() ) {
-					Hub.setAttributesQuietly( deviceId, Map.of( "colorTemperature", to.colorTemperature() ), 0 );
+			try {
+				if( fadeInColorSpace && hs1 != null ) {
+
+					if( last && !colorTarget && from.supportsColorTemperature() ) {
+						Hub.setAttributesQuietly( deviceId, Map.of( "colorTemperature", to.colorTemperature() ), 0 );
+					}
+					else {
+						final double hue = hs0 == null ? hs1[0] : hs0[0] + shortestArc( hs0[0], hs1[0] ) * f;
+						final double sat = hs0 == null ? hs1[1] : hs0[1] + ( hs1[1] - hs0[1] ) * f;
+						Hub.setAttributesQuietly( deviceId, Map.of( "colorHue", ( ( hue % 360 ) + 360 ) % 360, "colorSaturation", Math.clamp( sat, 0d, 1d ) ), 0 );
+					}
 				}
-				else {
-					final double hue = hs0 == null ? hs1[0] : hs0[0] + shortestArc( hs0[0], hs1[0] ) * f;
-					final double sat = hs0 == null ? hs1[1] : hs0[1] + ( hs1[1] - hs0[1] ) * f;
-					Hub.setAttributesQuietly( deviceId, Map.of( "colorHue", ( ( hue % 360 ) + 360 ) % 360, "colorSaturation", Math.clamp( sat, 0d, 1d ) ), 0 );
+				else if( whiteTarget && from.supportsColorTemperature() ) {
+					final int kelvin = temp0 == null ? to.colorTemperature() : (int)Math.round( temp0 + ( to.colorTemperature() - temp0 ) * f );
+					Hub.setAttributesQuietly( deviceId, Map.of( "colorTemperature", kelvin ), 0 );
 				}
 			}
-			else if( whiteTarget && from.supportsColorTemperature() ) {
-				final int kelvin = temp0 == null ? to.colorTemperature() : (int)Math.round( temp0 + ( to.colorTemperature() - temp0 ) * f );
-				Hub.setAttributesQuietly( deviceId, Map.of( "colorTemperature", kelvin ), 0 );
+			catch( final Exception e ) {
+				failure = e;
 			}
 
 			// Brightness last, as a short glide the bulb finishes before the next step
 			if( to.lightLevel() != null && from.dimmable() ) {
 				Thread.sleep( PATCH_SPACING_MS );
 				final int level = level0 == null ? to.lightLevel() : (int)Math.round( level0 + ( to.lightLevel() - level0 ) * f );
-				Hub.setAttributesQuietly( deviceId, Map.of( "lightLevel", Math.clamp( level, 1, 100 ) ), STEP_GLIDE_MS );
+
+				try {
+					Hub.setAttributesQuietly( deviceId, Map.of( "lightLevel", Math.clamp( level, 1, 100 ) ), STEP_GLIDE_MS );
+				}
+				catch( final Exception e ) {
+					failure = e;
+				}
+			}
+
+			if( failure != null ) {
+				if( last ) {
+					throw failure;
+				}
+
+				logger.info( "Fade step {}/{} on {} didn't land ({}); the next step catches up", i, steps, deviceId, failure.toString() );
 			}
 		}
 	}

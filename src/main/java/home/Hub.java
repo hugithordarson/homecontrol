@@ -262,6 +262,29 @@ public class Hub {
 	}
 
 	/**
+	 * @return The brightness still owed to a light (see registerPendingLevelRestore), or null
+	 */
+	public static Integer pendingLevelRestore( final String deviceId ) {
+		return _pendingLevelRestore.get( deviceId );
+	}
+
+	/**
+	 * Forgets the brightness owed to a light, for when something else is about to set its level anyway
+	 */
+	public static void discardPendingLevelRestore( final String deviceId ) {
+		_pendingLevelRestore.remove( deviceId );
+	}
+
+	/**
+	 * Switches a light on for the app's own purposes (a fade or an effect waking it to start
+	 * from darkness): no fade is cancelled, and a brightness owed to it is left owed, since
+	 * repaying it now would flash the bulb at that level before the caller dims it.
+	 */
+	public static void wake( final String deviceId ) {
+		clientForDevice( deviceId ).setAttributes( deviceId, Map.of( "isOn", true ), null );
+	}
+
+	/**
 	 * A manual command to a light — it cancels any scheduled fade running on that
 	 * light, so a person always wins over the schedule.
 	 */
