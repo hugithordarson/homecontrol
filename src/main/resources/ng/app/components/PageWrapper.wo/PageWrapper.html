@@ -380,6 +380,12 @@
 					ev.dataTransfer.setData( 'text/plain', 'room:' + room.dataset.room );
 					ev.dataTransfer.effectAllowed = 'move';
 				},
+				// A drag released outside any room, or cancelled with Esc: forget it, or the next
+				// palette chip dropped on a room would reorder rooms instead of painting
+				roomDragEnd: function() {
+					hc._dragRoom = null;
+					document.querySelectorAll( '.room.dragging, .room.insert-before, .room.insert-after' ).forEach( function( r ) { r.classList.remove( 'dragging', 'insert-before', 'insert-after' ); } );
+				},
 				roomDropReorder: function( ev, target ) {
 					var dragged = hc._dragRoom;
 					hc._dragRoom = null;
