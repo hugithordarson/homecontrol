@@ -302,18 +302,35 @@ public class Hub {
 	}
 
 	public static void turnAll( final boolean on ) {
-		for( final Device light : lights() ) {
-			if( light.reachable() && light.on() != on ) {
-				setAttributes( light.id(), Map.of( "isOn", on ) );
-			}
-		}
+		sendToEach( lights().stream().filter( light -> light.reachable() && light.on() != on ).toList(), _ -> Map.of( "isOn", on ) );
 	}
 
 	public static void turnRoom( final String roomId, final boolean on ) {
-		for( final Device light : lights() ) {
-			if( light.roomId().equals( roomId ) && light.reachable() && light.on() != on ) {
-				setAttributes( light.id(), Map.of( "isOn", on ) );
+		sendToEach( lights().stream().filter( light -> light.roomId().equals( roomId ) && light.reachable() && light.on() != on ).toList(), _ -> Map.of( "isOn", on ) );
+	}
+
+	/**
+	 * Sends each light its attributes as a manual command. One light failing doesn't stop
+	 * the rest ("all off" shouldn't leave half the house on); once every light has had its
+	 * turn, failures are reported together.
+	 */
+	private static void sendToEach( final List<Device> lights, final java.util.function.Function<Device, Map<String, Object>> attributes ) {
+		int failed = 0;
+		String lastError = null;
+
+		for( final Device light : lights ) {
+			try {
+				setAttributes( light.id(), attributes.apply( light ) );
 			}
+			catch( final Exception e ) {
+				logger.warn( "Update of {} failed: {}", light.name(), e.toString() );
+				failed++;
+				lastError = e.getMessage();
+			}
+		}
+
+		if( failed > 0 ) {
+			throw new IllegalStateException( "%d of %d lights didn't take the update (%s)".formatted( failed, lights.size(), lastError ) );
 		}
 	}
 
@@ -335,21 +352,13 @@ public class Hub {
 	 * Paints every color-capable light in a room — the floor plan's room color picker
 	 */
 	public static void setRoomColor( final String roomId, final double hue, final double saturation ) {
-		for( final Device light : lights() ) {
-			if( light.roomId().equals( roomId ) && light.reachable() && light.supportsColor() ) {
-				setAttributes( light.id(), Map.of(
-						"colorHue", clamp( hue, 0, 360 ),
-						"colorSaturation", clamp( saturation, 0, 1 ) ) );
-			}
-		}
+		sendToEach( lights().stream().filter( light -> light.roomId().equals( roomId ) && light.reachable() && light.supportsColor() ).toList(), _ -> Map.of(
+				"colorHue", clamp( hue, 0, 360 ),
+				"colorSaturation", clamp( saturation, 0, 1 ) ) );
 	}
 
 	public static void setRoomLevel( final String roomId, final int level ) {
-		for( final Device light : lights() ) {
-			if( light.roomId().equals( roomId ) && light.reachable() && light.dimmable() ) {
-				setAttributes( light.id(), Map.of( "lightLevel", clamp( level, 1, 100 ) ) );
-			}
-		}
+		sendToEach( lights().stream().filter( light -> light.roomId().equals( roomId ) && light.reachable() && light.dimmable() ).toList(), _ -> Map.of( "lightLevel", clamp( level, 1, 100 ) ) );
 	}
 
 	/**
